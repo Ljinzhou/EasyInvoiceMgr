@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { InvoiceDraft } from '../../utils/invoiceDrafts'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { invoiceSummary } from '../../utils/invoiceDrafts'
 
 const props = defineProps<{
@@ -11,9 +11,17 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [index: number]
   remove: [index: number]
+  replace: [file: File, index: number]
   change: [index: number, patch: Partial<InvoiceDraft>]
   parse: [index: number]
 }>()
+const replacement = ref<HTMLInputElement>()
+function chooseReplacement() {
+  const input = replacement.value
+  const file = input?.files?.[0]
+  if (input) input.value = ''
+  if (file && !props.busy) emit('replace', file, props.selected)
+}
 const current = computed(() => props.items[props.selected])
 const summary = computed(() => invoiceSummary(props.items))
 const fields = [
@@ -48,6 +56,8 @@ function edit(key: keyof InvoiceDraft, event: Event) {
       <b>第 {{ selected + 1 }} 张</b>
       <small>{{ current.parse_status === 'manual' ? '手动填写' : current.parse_status === 'parsed' ? '已解析' : current.parse_status === 'parsing' ? '解析中…' : '' }}</small>
       <button type="button" :disabled="busy" @click="emit('parse', selected)">重新解析</button>
+      <input ref="replacement" hidden type="file" accept=".pdf,.png,.jpg,.jpeg" :disabled="busy" @change="chooseReplacement" />
+      <button type="button" :disabled="busy" @click="replacement?.click()">更换文件</button>
       <button class="danger" type="button" :disabled="busy" @click="emit('remove', selected)">移除此张</button>
     </div>
     <p v-if="current.parse_error" class="warning">{{ current.parse_error }}，可手动填写。</p>

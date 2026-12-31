@@ -1,13 +1,42 @@
 import { describe, expect, it, vi } from 'vitest'
+import { useInvoiceChanges } from '../composables/useInvoiceChanges'
 import { calculateFileMD5, collectUploads, invoiceSummary, removeDraft, toInvoiceEntry } from '../utils/invoiceDrafts'
 
 describe('多发票草稿', () => {
+  it('原位换票后可连续撤销移除、换票，恢复手动修改并释放新文件', () => {
+    const dispose = vi.fn()
+    const state = useInvoiceChanges(dispose)
+    const items = [{ uid: 'a', amount: 30 }, { uid: 'b', amount: 50 }]
+    state.replace(items, 0, { uid: 'c', amount: 24 })
+    expect(items.map(i => i.uid)).toEqual(['c', 'b'])
+    expect(invoiceSummary(items).total).toBe(74)
+    state.remove(items, 0, 0)
+    expect(items.map(i => i.uid)).toEqual(['b'])
+    expect(state.undo(items)).toBe(0)
+    expect(invoiceSummary(items).total).toBe(74)
+    expect(state.undo(items)).toBe(0)
+    expect(items.map(i => i.uid)).toEqual(['a', 'b'])
+    expect(invoiceSummary(items).total).toBe(80)
+    expect(dispose).toHaveBeenCalledExactlyOnceWith([{ uid: 'c', amount: 24 }])
+    expect(state.history.value).toHaveLength(0)
+  })
+
+  it('已重新添加原文件时撤销移除不产生重复附件', () => {
+    const dispose = vi.fn()
+    const state = useInvoiceChanges(dispose)
+    const items = [{ uid: 'a', file_md5: 'hash' }]
+    state.remove(items, 0, 0)
+    items.push({ uid: 'b', file_md5: 'hash' })
+    expect(state.undo(items)).toBe(0)
+    expect(items.map(i => i.uid)).toEqual(['b'])
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
   it('按文件内容而非文件名判重', async () => {
     const value = await calculateFileMD5(new File(['abc'], '1.pdf'))
     expect(value).toBe('900150983cd24fb0d6963f7d28e17f72')
     expect(await calculateFileMD5(new File(['abc'], '2.pdf'))).toBe(value)
   })
-
 
   it('逐张编辑、删除前项、撤销时保留当前选择和修改', () => {
     const drafts = [{ amount: 10.01, invoice_number: 'A' }, { amount: 2.02, invoice_number: 'B' }]

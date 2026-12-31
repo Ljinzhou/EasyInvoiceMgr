@@ -339,11 +339,11 @@
                     <AttachmentPicker invoice :items="invoiceDrafts" :busy="invoiceBusy" :progress="invoiceUploadProgress"
                       :image-url="getFullImageUrl" :selected="previewIndex" @add="processInvoiceFiles"
                       @remove="removeInvoiceAt" @open="selectInvoiceDraft" />
-                    <p class="invoice-upload-tip">可多选 PDF 或图片。逐张核对金额，移除和编辑将在保存后生效。</p>
+                    <p class="invoice-upload-tip">可多选 PDF 或图片。更换文件会重新识别该张发票，所有修改在保存后生效。</p>
 
                     <InvoiceEditor v-if="invoiceDrafts.length" :items="invoiceDrafts" :selected="previewIndex"
                       :busy="invoiceBusy" @select="setPreviewIndex" @remove="removeInvoiceAt"
-                      @change="editInvoice" @parse="parseInvoiceFromUrl" />
+                      @change="editInvoice" @parse="parseInvoiceFromUrl" @replace="replaceInvoice" />
 
                     <!-- 发票预览区域（多张可在面板内切换） -->
                     <div v-if="invoiceDrafts.length > 0" class="invoice-details">
@@ -413,9 +413,11 @@
 
                     </div>
                   </div>
-                  <div v-if="removedInvoices.length" class="removed-invoices" role="status">
-                    <span>已移除 {{ removedInvoices.length }} 张，保存后生效</span>
-                    <button type="button" :disabled="invoiceBusy" @click="undoInvoiceRemoval">撤销移除</button>
+                  <div v-if="lastChange" class="removed-invoices" role="status">
+                    <span>已{{ lastChange.replacementId ? '更换' : '移除' }}第 {{ lastChange.index + 1 }} 张，保存后生效</span>
+                    <button type="button" :disabled="invoiceBusy" @click="undoInvoiceChange">
+                      {{ lastChange.replacementId ? '撤销更换' : '撤销移除' }}
+                    </button>
                   </div>
               </div>
 
@@ -636,8 +638,9 @@ import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import AttachmentDetails from '~/components/purchase/AttachmentDetails.vue'
 import AttachmentPicker from '~/components/purchase/AttachmentPicker.vue'
 import InvoiceEditor from '~/components/purchase/InvoiceEditor.vue'
-import { calculateFileMD5, collectUploads, invoiceSummary, removeDraft, toInvoiceEntry } from '~/utils/invoiceDrafts'
+import { calculateFileMD5, collectUploads, invoiceSummary, toInvoiceEntry } from '~/utils/invoiceDrafts'
 import PurchaseStats from '~/components/purchase/PurchaseStats.vue'
+import { useInvoiceChanges } from '~/composables/useInvoiceChanges'
 import { usePurchaseFilters } from '~/composables/usePurchaseFilters'
 import { useEventStore } from '~/stores/eventStore'
 
@@ -765,7 +768,6 @@ const zoomImageRef = ref(null)
 // 多文件附件草稿（延迟上传）：购物凭证 / 发票都支持多个文件
 const receiptDrafts = ref([])
 const invoiceDrafts = ref([])
-const removedInvoices = ref([])
 const invoiceBusy = computed(() => saving.value || invoiceUploading.value || parsingInvoice.value)
 let draftSession = 0
 let _draftSeq = 0
@@ -807,10 +809,12 @@ const revokeDraftBlobs = (drafts) => {
   })
 }
 
+const invoiceChanges = useInvoiceChanges(revokeDraftBlobs)
+const lastChange = computed(() => invoiceChanges.history.value.at(-1))
+
 const clearDrafts = () => {
   draftSession++
-  revokeDraftBlobs(removedInvoices.value.map(entry => entry.item))
-  removedInvoices.value = []
+  invoiceChanges.clear()
   receiptUploadProgress.value = invoiceUploadProgress.value = 0
   parsingInvoice.value = invoiceUploading.value = receiptUploading.value = false
   invoiceImageLoading.value = false
@@ -1741,7 +1745,12 @@ async function checkInvoiceDuplicate(hash) {
   }
 }
 
-async function processInvoiceFiles(fileList) {
+function replaceInvoice(file, index) {
+  if (!invoiceDrafts.value[index]) return
+  return processInvoiceFiles([file], index)
+}
+
+async function processInvoiceFiles(fileList, replaceAt = null) {
   if (invoiceBusy.value || form.value.cannot_invoice) return
   const session = draftSession
   const files = Array.from(fileList || [])
@@ -1785,9 +1794,10 @@ async function processInvoiceFiles(fileList) {
         // PDF 的预览统一等服务端渲染（浏览器端 pdf.js 缺中文字体兜底）
         preview_pending: isPdf
       })
-      invoiceDrafts.value.push(draft)
-      // 取回数组里的响应式代理：直接改原始对象不会触发 computed 重算
-      added.push(invoiceDrafts.value[invoiceDrafts.value.length - 1])
+      const position = replaceAt ?? invoiceDrafts.value.length
+      if (replaceAt === null) invoiceDrafts.value.push(draft)
+      else invoiceChanges.replace(invoiceDrafts.value, position, draft)
+      added.push(invoiceDrafts.value[position])
       invoiceUploadProgress.value = Math.min(95, invoiceUploadProgress.value + Math.round(80 / files.length))
     }
 
@@ -1883,29 +1893,18 @@ const removeReceiptAt = (index) => {
 
 const removeInvoiceAt = (index) => {
   if (invoiceBusy.value || !invoiceDrafts.value[index]) return
-  const { removed, selected } = removeDraft(invoiceDrafts.value, index, previewIndex.value)
-  removedInvoices.value.push({ item: removed, index })
-  previewIndex.value = selected
+  previewIndex.value = invoiceChanges.remove(invoiceDrafts.value, index, previewIndex.value)
   imageLoadingError.value = false
   aiParseError.value = ''
   applyInvoiceSummaryToForm()
   syncPrimaryFormFiles()
 }
 
-const undoInvoiceRemoval = () => {
-  const last = removedInvoices.value.at(-1)
-  if (!last || invoiceBusy.value) return
-  if (invoiceDrafts.value.some(row => (row.file_md5 && row.file_md5 === last.item.file_md5) ||
-      (row.file_key && row.file_key === last.item.file_key))) {
-    showToast('该文件已重新添加', 'info')
-    removedInvoices.value.pop()
-    revokeDraftBlobs([last.item])
-    return
-  }
-  removedInvoices.value.pop()
+const undoInvoiceChange = () => {
+  if (invoiceBusy.value) return
+  const index = invoiceChanges.undo(invoiceDrafts.value)
+  if (index === undefined) return
   form.value.cannot_invoice = false
-  const index = Math.min(last.index, invoiceDrafts.value.length)
-  invoiceDrafts.value.splice(index, 0, last.item)
   setPreviewIndex(index)
   applyInvoiceSummaryToForm()
   syncPrimaryFormFiles()
