@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, Event, User, Invoice, PurchaseRecord, EventMember, EventJoinRequest
+from models import db, Event, User, Invoice, Voucher, PurchaseRecord, EventMember, EventJoinRequest
 from utils.operation_log import log_operation
 from utils.permissions import (
     ensure_event_membership,
@@ -759,6 +759,10 @@ def delete_event(event_id):
                 'data': None
             }), 400
         
+        if (PurchaseRecord.query.filter_by(event_id=event_id, is_deleted=False).first()
+                or Voucher.query.filter_by(event_id=event_id, is_deleted=False).first()):
+            return jsonify({'code': 400, 'message': '该项目仍有购买记录或凭证，无法删除', 'data': None}), 400
+
         event.is_deleted = True
         db.session.commit()
         

@@ -10,8 +10,9 @@ from utils.permissions import ensure_event_membership, check_student_event_acces
 from utils.pdf_converter import PDFConverter
 import logging
 import os
-from utils.operation_log import log_operation
+from utils.operation_log import LogService, log_operation
 from utils.event_stats import recalc_event_stats
+from utils.record_page import record_page
 import uuid
 
 
@@ -568,7 +569,7 @@ def get_purchase_records(event_id):
         if not user:
             return jsonify({'code': 401, 'message': '用户不存在', 'data': None}), 401
         
-        event = Event.query.get(event_id)
+        event = Event.query.filter_by(event_id=event_id, is_deleted=False).first()
         if not event:
             return jsonify({'code': 404, 'message': '赛事不存在', 'data': None}), 404
 
@@ -578,32 +579,19 @@ def get_purchase_records(event_id):
         page = max(1, page)
         page_size = min(max(1, page_size), 100)  # 限制最大100条
 
-        query = PurchaseRecord.query.filter_by(
-            event_id=event_id,
-            is_deleted=False
-        ).order_by(PurchaseRecord.created_at.desc())
-
-        uploader_id = request.args.get('uploader_id', type=int)
-        if uploader_id:
-            query = query.filter_by(uploader_id=uploader_id)
-
-        # 计算总数
-        total = query.count()
-        total_pages = (total + page_size - 1) // page_size if total > 0 else 1
-        
-        # 分页查询
-        records = query.offset((page - 1) * page_size).limit(page_size).all()
-        
-        records_data = []
+        combined = request.args.get('include_invoices') == '1'
+        keys, records, invoices, summary = record_page(
+            event_id, request.args.get('uploader_id', type=int), page, page_size, combined
+        )
+        by_key = {}
         for record in records:
-            uploader = User.query.get(record.uploader_id)
-            
+            uploader = record.uploader
             invoice_file_url = get_presigned_url(record.invoice_file_key)
             invoice_preview_url = get_presigned_url(record.invoice_preview_key) or invoice_file_url
             receipt_image_url = get_presigned_url(record.receipt_image_url) or record.receipt_image_url
             receipt_files, invoice_files = _record_files_payload(record)
 
-            records_data.append({
+            by_key['P', record.record_id] = {
                 'record_id': record.record_id,
                 'event_id': record.event_id,
                 'item_name': record.item_name,
@@ -633,30 +621,31 @@ def get_purchase_records(event_id):
                 'uploader_id': record.uploader_id,
                 'uploader_name': uploader.real_name if uploader else None,
                 'created_at': record.created_at.isoformat() if record.created_at else None
-            })
-        
-        total_amount = sum(r['amount'] for r in records_data)
-        invoice_total = sum(r['total_amount'] for r in records_data if r['has_invoice'])
-        pending_reimburse = sum(r['total_amount'] for r in records_data if r['has_invoice'] and not r['is_reimbursed'])
-        
-        return jsonify({
-            'code': 200,
-            'message': 'success',
-            'data': {
-                'records': records_data,
-                'total_count': total,
-                'total_amount': str(total_amount),
-                'invoice_total': str(invoice_total),
-                'pending_reimburse': str(pending_reimburse),
-                'pagination': {
-                    'page': page,
-                    'page_size': page_size,
-                    'total': total,
-                    'total_pages': total_pages
-                }
             }
-        }), 200
-        
+
+        for invoice in invoices:
+            url = get_presigned_url(invoice.image_url) or invoice.image_url
+            by_key['I', invoice.invoice_id] = {
+                'record_id': invoice.invoice_id, 'event_id': invoice.event_id,
+                'item_name': invoice.project_name or invoice.file_name,
+                'purchase_platform': '发票上传', 'purchase_date': invoice.invoice_date.isoformat(),
+                'amount': float(invoice.amount), 'total_amount': float(invoice.total_amount),
+                'receipt_image_url': url, 'receipt_image_name': invoice.file_name,
+                'has_invoice': True, 'invoice_url': url, 'invoice_name': invoice.file_name,
+                'invoice_type': invoice.invoice_type, 'invoice_number': invoice.invoice_number,
+                'invoice_date': invoice.invoice_date.isoformat(), 'status': invoice.status,
+                'is_reimbursed': invoice.is_reimbursed, 'uploader_id': invoice.uploader_id,
+                'uploader_name': invoice.uploader.real_name if invoice.uploader else None,
+                'remarks': invoice.remarks,
+                'created_at': invoice.created_at.isoformat() if invoice.created_at else None,
+            }
+
+        if combined:
+            for (kind, key), row in by_key.items():
+                row.update(display_id=f'{kind}{key}', record_type='purchase' if kind == 'P' else 'invoice')
+        summary['records'] = [by_key[kind, key] for kind, key in keys]
+        return jsonify({'code': 200, 'message': 'success', 'data': summary}), 200
+
     except Exception as e:
         logger.error(f'获取购买记录异常: {str(e)}', exc_info=True)
         return jsonify({'code': 500, 'message': str(e), 'data': None}), 500
@@ -672,7 +661,7 @@ def create_purchase_record(event_id):
         if not user:
             return jsonify({'code': 401, 'message': '用户不存在', 'data': None}), 401
         
-        event = Event.query.get(event_id)
+        event = Event.query.filter_by(event_id=event_id, is_deleted=False).first()
         if not event:
             return jsonify({'code': 404, 'message': '赛事不存在', 'data': None}), 404
         
@@ -826,6 +815,12 @@ def update_purchase_record(record_id):
         if not check_student_event_access(record.event_id, user):
             return jsonify({'code': 403, 'message': '您未加入该项目，无法修改记录', 'data': None}), 403
 
+        if not isinstance(data, dict):
+            return jsonify({'code': 400, 'message': '请求数据无效', 'data': None}), 400
+        notes_only = set(data) == {'remarks'}
+        if record.is_reimbursed and not notes_only:
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
+
         # 自动检查并添加赛事成员
         if is_admin_or_teacher:
             ensure_event_membership(record.event_id, int(current_user_id))
@@ -859,28 +854,34 @@ def update_purchase_record(record_id):
                 record.total_amount = 0
                 record.invoice_date = None
 
+        # 手工合计仅作回退，随后由附件明细覆盖。
+        if not record.cannot_invoice and data.get('total_amount') is not None:
+            record.total_amount = float(data['total_amount'] or 0)
+
         # 多文件附件：本次提交的附件整体替换旧数据，并同步旧单文件列
         try:
-            _apply_submitted_files(record, data)
+            if not notes_only:
+                _apply_submitted_files(record, data)
         except ValueError as e:
             db.session.rollback()
             return jsonify({'code': 400, 'message': str(e), 'data': None}), 400
 
-        if 'invoice_type' in data:
+        if not record.has_invoice and ('invoice_files' in data or 'invoice_file_key' in data or record.cannot_invoice):
+            record.invoice_type = record.invoice_number = record.invoice_tax_number = record.invoice_date = None
+            record.total_amount = 0
+        if record.has_invoice and 'invoice_type' in data:
             record.invoice_type = data['invoice_type']
-        if 'invoice_number' in data:
+        if record.has_invoice and 'invoice_number' in data:
             record.invoice_number = data['invoice_number']
-        if 'invoice_tax_number' in data:
+        if record.has_invoice and 'invoice_tax_number' in data:
             record.invoice_tax_number = data['invoice_tax_number']
-        if 'total_amount' in data and data['total_amount'] is not None:
-            record.total_amount = float(data['total_amount']) if data['total_amount'] else 0
-        if 'invoice_date' in data and data['invoice_date']:
+        if record.has_invoice and 'invoice_date' in data and data['invoice_date']:
             record.invoice_date = datetime.strptime(data['invoice_date'][:10], '%Y-%m-%d').date() if isinstance(data['invoice_date'], str) else data['invoice_date']
         if 'remarks' in data:
             record.remarks = data['remarks']
 
         # 发票金额自动填充：有发票时，实际开销以发票价税合计为准，禁止手动修改
-        if record.has_invoice and record.total_amount and float(record.total_amount) > 0:
+        if not notes_only and record.has_invoice and record.total_amount and float(record.total_amount) > 0:
             record.amount = float(record.total_amount)
         elif 'amount' in data and data['amount'] is not None:
             record.amount = float(data['amount']) if data['amount'] else 0.0
@@ -1034,6 +1035,9 @@ def transfer_purchase_record(record_id):
         if not check_student_event_access(target_event_id, user):
             return jsonify({'code': 403, 'message': '您未加入目标比赛项目，无法转移记录', 'data': None}), 403
 
+        if record.is_reimbursed:
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
+
         # 自动检查并添加赛事成员（管理员/教师）
         if is_admin_or_teacher:
             ensure_event_membership(record.event_id, int(current_user_id))
@@ -1042,11 +1046,6 @@ def transfer_purchase_record(record_id):
         old_event_id = record.event_id
         record.event_id = target_event_id
 
-        # 清除报销状态（因为换了项目，需要在新项目中重新确认报销）
-        record.is_reimbursed = False
-        record.reimbursed_at = None
-
-        # 源项目与目标项目的统计都要重算
         recalc_event_stats(old_event_id)
         recalc_event_stats(target_event_id)
 
@@ -1118,19 +1117,15 @@ def batch_transfer_purchase_records():
 
         target_event_id = int(target_event_id)
 
-        # 解析 record_id：支持 "P116" 格式，提取纯数字
-        record_ids = []
-        for rid in record_ids_raw:
-            rid_str = str(rid).strip()
-            # 去掉前缀字母，只保留数字部分
-            numeric_id = ''.join(filter(str.isdigit, rid_str))
-            if numeric_id:
-                record_ids.append(int(numeric_id))
+        # 独立发票和购买记录各自编号，不能通过丢弃任意前缀解析 ID。
+        record_ids = set()
+        for raw in record_ids_raw:
+            value = str(raw).strip().removeprefix('P')
+            if not (value.isascii() and value.isdecimal() and len(value) <= 19
+                    and 0 < int(value) < 2**63):
+                return jsonify({'code': 400, 'message': '仅支持转移购买记录，请检查所选记录', 'data': None}), 400
+            record_ids.add(int(value))
 
-        if not record_ids:
-            return jsonify({'code': 400, 'message': '记录ID无效', 'data': None}), 400
-
-        # 检查目标项目是否存在
         target_event = Event.query.filter_by(event_id=target_event_id, is_deleted=False).first()
         if not target_event:
             return jsonify({'code': 404, 'message': '目标比赛项目不存在', 'data': None}), 404
@@ -1148,7 +1143,7 @@ def batch_transfer_purchase_records():
             PurchaseRecord.is_deleted == False
         ).all()
 
-        if len(records) == 0:
+        if len(records) != len(record_ids):
             return jsonify({'code': 404, 'message': '没有找到要转移的记录', 'data': None}), 404
 
         # 检查权限：对于每条记录，检查用户是否有权限
@@ -1158,6 +1153,9 @@ def batch_transfer_purchase_records():
                     return jsonify({'code': 403, 'message': '只能转移自己的购买记录', 'data': None}), 403
                 if not check_student_event_access(record.event_id, user):
                     return jsonify({'code': 403, 'message': '您未加入部分记录所在的项目，无法转移', 'data': None}), 403
+
+        if any(row.is_reimbursed for row in records):
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
 
         # 执行转移
         success_count = 0
@@ -1185,9 +1183,6 @@ def batch_transfer_purchase_records():
 
             old_event_id = record.event_id
             record.event_id = target_event_id
-            # 清除报销状态
-            record.is_reimbursed = False
-            record.reimbursed_at = None
             touched_event_ids.add(old_event_id)
 
             # 获取源项目信息
@@ -1203,7 +1198,8 @@ def batch_transfer_purchase_records():
                 'target_event_name': target_event.event_name
             })
 
-            log_operation(
+            LogService.log(
+                commit=False,
                 user_id=current_user_id,
                 username=user.real_name or user.username,
                 action_type='transfer_record',
@@ -1273,11 +1269,15 @@ def delete_purchase_record(record_id):
         if not check_student_event_access(record.event_id, user):
             return jsonify({'code': 403, 'message': '您未加入该项目，无法删除记录', 'data': None}), 403
 
+        if record.is_reimbursed:
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
+
         # 自动检查并添加赛事成员
         if is_admin_or_teacher:
             ensure_event_membership(record.event_id, int(current_user_id))
 
         record.is_deleted = True
+        recalc_event_stats(record.event_id)
         db.session.commit()
 
         logger.info(f'购买记录删除成功: record_id={record_id}')
@@ -1517,6 +1517,16 @@ def re_parse_invoice(record_id):
         if not record:
             return jsonify({'code': 404, 'message': '记录不存在', 'data': None}), 404
 
+        if record.is_reimbursed:
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
+
+        user = db.session.get(User, int(current_user_id))
+        if not user or not check_student_event_access(record.event_id, user) or (
+            user.user_type not in ['admin', 'teacher', 'student_admin']
+            and record.uploader_id != user.user_id
+        ):
+            return jsonify({'code': 403, 'message': '无权修改该记录', 'data': None}), 403
+
         payload = request.get_json(silent=True) or {}
         file_id = payload.get('file_id')
 
@@ -1588,6 +1598,10 @@ def re_parse_invoice(record_id):
                 if target_row is not None:
                     _apply_parsed_info_to_row(target_row, parsed_info)
                     _sync_legacy_file_columns(record)
+                    if record.total_amount and record.total_amount > 0:
+                        record.amount = record.total_amount
+                    record.updated_at = datetime.now(timezone.utc)
+                    recalc_event_stats(record.event_id)
                     db.session.commit()
             else:
                 logger.warning(f'发票重新解析失败（预览图已保存）: {result.get("message")}')

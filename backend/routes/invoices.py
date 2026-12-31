@@ -326,6 +326,9 @@ def delete_invoice(invoice_id):
         if not check_student_event_access(invoice.event_id, user):
             return jsonify({'code': 403, 'message': '您未加入该项目，无法删除发票', 'data': None}), 403
 
+        if invoice.is_reimbursed:
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
+
         # 自动检查并添加赛事成员（特权用户）
         if user.user_type in ['admin', 'teacher']:
             ensure_event_membership(invoice.event_id, int(current_user_id))
@@ -395,6 +398,9 @@ def approve_invoice(invoice_id):
 
         # 自动检查并添加赛事成员
         ensure_event_membership(invoice.event_id, int(current_user_id))
+
+        if invoice.is_reimbursed:
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
 
         data = request.get_json()
         status = data.get('status')
@@ -631,7 +637,16 @@ def update_invoice(invoice_id):
             logger.warning(f'发票不存在: invoice_id={invoice_id}')
             return jsonify({'code': 3001, 'message': '发票不存在', 'data': None}), 404
         
+        if (user.user_type not in ['admin', 'teacher'] and invoice.uploader_id != user.user_id
+                or not check_student_event_access(invoice.event_id, user)):
+            return jsonify({'code': 403, 'message': '无权修改该发票', 'data': None}), 403
+
         data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify({'code': 400, 'message': '请求数据无效', 'data': None}), 400
+        if invoice.is_reimbursed and set(data) != {'remarks'}:
+            return jsonify({'code': 409, 'message': '已报销记录仅允许修改备注', 'data': None}), 409
+
         logger.info(f'更新数据: {data}')
 
         from decimal import Decimal

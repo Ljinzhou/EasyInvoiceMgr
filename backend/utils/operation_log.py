@@ -71,7 +71,8 @@ class LogService:
         event_name: Optional[str] = None,
         detail: Optional[Dict[str, Any]] = None,
         ip_address: Optional[str] = None,
-        user_agent: Optional[str] = None
+        user_agent: Optional[str] = None,
+        *, commit: bool = True,
     ):
         """记录操作日志"""
         if ip_address is None or user_agent is None:
@@ -94,7 +95,8 @@ class LogService:
             user_agent=user_agent
         )
         db.session.add(log_entry)
-        db.session.commit()
+        if commit:
+            db.session.commit()
 
     @staticmethod
     def get_logs(

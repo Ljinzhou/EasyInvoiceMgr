@@ -11,7 +11,7 @@
         <button @click="batchReimburse" class="action-button reimburse" :disabled="selectedRecords.length === 0" v-if="canReimburse">
           批量报销 ({{ selectedRecords.length }})
         </button>
-        <button @click="showBatchTransferModal = true" class="action-button transfer" :disabled="selectedRecords.length === 0">
+        <button @click="openBatchTransfer" class="action-button transfer" :disabled="selectedRecords.length === 0">
           批量转移 ({{ selectedRecords.length }})
         </button>
         <button @click="deleteSelected" class="action-button danger" :disabled="selectedRecords.length === 0">
@@ -29,8 +29,14 @@
       <span>您未加入该比赛，仅可查看数据，无法执行上传或修改操作</span>
     </div>
 
+    <div v-if="loadError" role="alert" class="not-member-notice">
+      <span>{{ loadError }}</span>
+      <button class="page-btn" @click="loadRecords">重试</button>
+    </div>
+    <p v-else-if="loadingRecords" role="status">正在加载账目…</p>
+
     <!-- 统计面板 -->
-    <div v-if="stats" class="stats-panel">
+    <div v-if="stats && !loadError && !loadingRecords" class="stats-panel">
       <div class="stat-card total">
         <span class="stat-label">总支出</span>
         <span class="stat-value">¥ {{ formatMoney(stats.total_amount) }}</span>
@@ -44,7 +50,7 @@
         <span class="stat-value">¥ {{ formatMoney(stats.pending_reimburse) }}</span>
       </div>
       <div class="stat-card remaining">
-        <span class="stat-label">剩余金额</span>
+        <span class="stat-label">项目余额（预算减支出）</span>
         <span class="stat-value">¥ {{ formatMoney(stats.remaining_budget) }}</span>
       </div>
       <div class="stat-card count">
@@ -131,16 +137,16 @@
           <span class="toggle-track"><span class="toggle-thumb"></span></span>
           <span class="toggle-label">仅看个人记录</span>
         </label>
-        <span class="record-count">共 {{ filteredRecords.length }} 条记录</span>
+        <span v-if="!loadError && !loadingRecords" class="record-count">本页筛选后 {{ filteredRecords.length }} 条记录</span>
       </div>
     </div>
 
     <!-- 购买记录列表 -->
-    <div class="records-table-container">
+    <div v-if="!loadError && !loadingRecords" class="records-table-container">
       <table class="records-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" v-model="selectAll" @change="toggleSelectAll" /></th>
+            <th class="checkbox-col"><input type="checkbox" v-model="selectAll" /></th>
             <th>物品名称</th>
             <th>平台</th>
             <th class="amount-header">金额 <span v-if="filteredAmountTotal !== null" class="amount-total">(￥{{ formatMoney(filteredAmountTotal) }}元)</span></th>
@@ -152,9 +158,9 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="record in filteredRecords" :key="record.display_id || record.record_id" :class="{ 'has-invoice': record.has_invoice, 'is-invoice-record': record.record_type === 'invoice', 'highlight-record': highlightRecordId && (record.record_id === highlightRecordId || record.display_id === highlightRecordId) }">
+          <tr v-for="record in filteredRecords" :key="record.display_id" :class="{ 'has-invoice': record.has_invoice, 'is-invoice-record': record.record_type === 'invoice', 'highlight-record': highlightRecordId && (record.record_id === highlightRecordId || record.display_id === highlightRecordId) }">
             <td class="checkbox-col">
-              <input type="checkbox" :value="record.display_id || record.record_id" v-model="selectedRecords" />
+              <input type="checkbox" :value="record.display_id" v-model="selectedRecords" :disabled="record.is_reimbursed" />
             </td>
             <td>
               {{ record.item_name }}
@@ -178,7 +184,8 @@
             <td>
               <div class="action-buttons">
                 <button @click="viewRecord(record)" class="btn-view-sm" title="查看详情">👁</button>
-                <button v-if="canModifyRecord(record)" @click="editRecord(record)" class="btn-edit-sm" title="编辑">✏</button>
+                <button v-if="record.record_type === 'purchase' && canModifyRecord(record)" @click="editRecord(record)" class="btn-edit-sm" title="编辑">✏</button>
+                <button v-if="record.is_reimbursed && canEditRecord(record)" @click="editRemarks(record)" class="btn-edit-sm" title="修改备注" aria-label="修改备注">📝</button>
                 <button v-if="record.has_invoice && !record.is_reimbursed && canReimburse" @click="reimburseRecord(record)" class="btn-reimburse-sm" title="报销">💰</button>
                 <button v-if="canModifyRecord(record)" @click="deleteSingle(record)" class="btn-delete-sm" title="删除">X</button>
               </div>
@@ -192,7 +199,7 @@
     </div>
 
     <!-- 分页控件 -->
-    <div class="pagination-container" v-if="pagination.total > 0">
+    <div class="pagination-container" v-if="pagination.total > 0 && !loadingRecords && !loadError">
       <div class="pagination-info">
         <span>显示</span>
         <select v-model="pagination.page_size" @change="changePageSize" class="page-size-select">
@@ -616,7 +623,7 @@
                   <h3 class="section-title">转移记录</h3>
                   <span class="transfer-badge">可选</span>
                 </div>
-                <p class="transfer-hint">将此购买记录转移到其他比赛项目，转移后将清除报销状态</p>
+                <p class="transfer-hint">将此购买记录转移到其他比赛项目，已报销记录不可转移</p>
                 <div class="transfer-controls">
                   <div class="form-group transfer-select-group">
                     <label>目标比赛项目</label>
@@ -1514,8 +1521,12 @@ const isEventMember = computed(() => {
   return false
 })
 
-const canModifyRecord = (record) => {
-  if (!currentUser.value) return false
+const canModifyRecord = record => !record.is_reimbursed && canEditRecord(record)
+const canEditRecord = (record) => {
+  if (!currentUser.value || !isEventMember.value) return false
+  if (record.record_type === 'invoice') {
+    return ['admin', 'teacher'].includes(currentUser.value.user_type) || record.uploader_id === currentUser.value.user_id
+  }
   if (['admin', 'teacher', 'student_admin'].includes(currentUser.value.user_type)) return true
   return record.uploader_id === currentUser.value.user_id
 }
@@ -1525,14 +1536,14 @@ const isAmountLocked = computed(() => {
   return form.value.has_invoice && form.value.total_amount && parseFloat(form.value.total_amount) > 0
 })
 
+const selectableIds = computed(() => filteredRecords.value.filter(r => !r.is_reimbursed).map(r => r.display_id))
+watch(selectableIds, ids => {
+  selectedRecords.value = selectedRecords.value.filter(id => ids.includes(id))
+})
 const selectAll = computed({
-  get: () => filteredRecords.value.length > 0 && selectedRecords.value.length === filteredRecords.value.length,
+  get: () => selectableIds.value.length > 0 && selectableIds.value.every(id => selectedRecords.value.includes(id)),
   set: (val) => {
-    if (val) {
-      selectedRecords.value = filteredRecords.value.map(r => r.display_id || r.record_id)
-    } else {
-      selectedRecords.value = []
-    }
+    selectedRecords.value = val ? [...selectableIds.value] : []
   }
 })
 
@@ -1543,7 +1554,6 @@ onMounted(async () => {
   // 获取高亮记录ID（从URL参数）
   highlightRecordId.value = route.query.highlight ? Number(route.query.highlight) : null
 
-  await loadEvent()
   await loadRecords()
 })
 
@@ -1560,6 +1570,7 @@ watch([records, highlightRecordId], () => {
 })
 
 watch(showPersonalOnly, () => {
+  pagination.value.page = 1
   loadRecords()
 })
 
@@ -1571,108 +1582,46 @@ const viewMembers = () => {
   router.push(`/events/${eventId.value}/members`)
 }
 
-const loadEvent = async () => {
-  try {
-    const token = localStorage.getItem('token')
-    const response = await $api.get(`/events/${eventId.value}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-    if (response.data.code === 200) {
-      event.value = response.data.data
-      stats.value = {
-        total_amount: response.data.data.spent_amount || 0,
-        invoice_total: response.data.data.invoice_total_amount || 0,
-        pending_reimburse: (parseFloat(response.data.data.invoice_total_amount || 0) - parseFloat(response.data.data.reimbursed_amount || 0)),
-        remaining_budget: Math.max(0, parseFloat(response.data.data.total_budget || 0) - parseFloat(response.data.data.spent_amount || 0)),
-        total_count: (response.data.data.invoice_count || 0) + (response.data.data.purchase_record_count || 0)
-      }
-    }
-  } catch (e) {
-    console.error('加载赛事失败:', e.message)
-  }
-}
-
+const loadError = ref('')
+let latestRequest = 0
 const loadRecords = async () => {
+  const requestId = ++latestRequest
+  selectedRecords.value = []
+  loadingRecords.value = true
+  loadError.value = ''
   try {
-    loadingRecords.value = true
-    const token = localStorage.getItem('token')
-    
-    const recordsParams = { 
-      headers: { Authorization: `Bearer ${token}` },
-      params: { 
-        page: pagination.value.page, 
-        page_size: pagination.value.page_size 
-      }
+    const params = {
+      page: pagination.value.page,
+      page_size: pagination.value.page_size,
+      include_invoices: 1,
+      uploader_id: showPersonalOnly.value ? currentUser.value?.user_id : undefined
     }
-    const invoicesParams = { headers: { Authorization: `Bearer ${token}` }, params: { event_id: eventId.value } }
-    if (showPersonalOnly.value && currentUser.value?.user_id) {
-      const uid = currentUser.value.user_id
-      recordsParams['params']['uploader_id'] = uid
-      invoicesParams.params.uploader_id = uid
-    }
-
-    const [purchaseResponse, invoiceResponse] = await Promise.all([
-      $api.get(`/events/${eventId.value}/records`, recordsParams).catch(() => ({ data: { code: 200, data: { records: [], pagination: { total: 0, total_pages: 1 } } } })),
-      $api.get('/invoices', invoicesParams).catch(() => ({ data: { code: 200, data: { invoices: [] } } }))
+    const base = `/events/${eventId.value}`
+    const [project, page] = await Promise.all([
+      $api.get(base),
+      $api.get(`${base}/records`, { params })
     ])
-    
-    let allRecords = []
-    
-    if (purchaseResponse.data.code === 200 && purchaseResponse.data.data?.records) {
-      allRecords = allRecords.concat(purchaseResponse.data.data.records.map(r => ({
-        ...r,
-        record_type: 'purchase',
-        display_id: `P${r.record_id}`
-      })))
-      // 更新分页信息
-      if (purchaseResponse.data.data.pagination) {
-        pagination.value.total = purchaseResponse.data.data.pagination.total || 0
-        pagination.value.total_pages = purchaseResponse.data.data.pagination.total_pages || 1
-      }
+    if (requestId !== latestRequest) return
+    const data = page.data.data
+    if (project.data.code !== 200 || page.data.code !== 200 || !data?.pagination ||
+        !Array.isArray(data.records) || data.records.some(row => !row.display_id)) {
+      throw new Error('项目或账目响应格式异常')
     }
-    
-    if (invoiceResponse.data.code === 200 && invoiceResponse.data.data?.data) {
-      allRecords = allRecords.concat(invoiceResponse.data.data.data.map(inv => ({
-        record_id: inv.invoice_id,
-        item_name: inv.project_name || inv.file_name,
-        purchase_platform: '发票上传',
-        purchase_date: inv.invoice_date,
-        amount: inv.amount,
-        receipt_image_url: inv.image_url,
-        receipt_image_name: inv.file_name,
-        has_invoice: true,
-        invoice_url: inv.image_url,
-        invoice_name: inv.file_name,
-        invoice_type: inv.invoice_type,
-        invoice_number: inv.invoice_number,
-        total_amount: inv.total_amount,
-        invoice_date: inv.invoice_date,
-        status: inv.status,
-        is_reimbursed: inv.is_reimbursed,
-        uploader_id: inv.uploader_id,
-        uploader_name: inv.uploader_name,
-        remarks: inv.remarks,
-        created_at: inv.created_at,
-        record_type: 'invoice',
-        display_id: `I${inv.invoice_id}`
-      })))
-    }
-    
-    records.value = allRecords
-    
-    // 每次加载记录时都更新统计数据
-    const totalAmount = allRecords.reduce((sum, r) => sum + parseFloat(r.amount || 0), 0)
+    event.value = project.data.data
+    records.value = data.records
+    pagination.value = data.pagination
     stats.value = {
-      total_amount: totalAmount,
-      invoice_total: allRecords.filter(r => r.has_invoice).reduce((sum, r) => sum + parseFloat(r.total_amount || r.amount || 0), 0),
-      pending_reimburse: allRecords.filter(r => r.has_invoice && !r.is_reimbursed).reduce((sum, r) => sum + parseFloat(r.total_amount || r.amount || 0), 0),
-      remaining_budget: Math.max(0, parseFloat(event.value?.total_budget || 0) - totalAmount),
-      total_count: pagination.value.total
+      total_amount: Number(data.total_amount),
+      invoice_total: Number(data.invoice_total),
+      pending_reimburse: Number(data.pending_reimburse),
+      remaining_budget: Number(event.value.total_budget) - Number(event.value.spent_amount),
+      total_count: data.total_count
     }
-  } catch (e) {
-    console.error('加载记录失败:', e.message)
+  } catch (error) {
+    if (requestId !== latestRequest) return
+    loadError.value = error.response?.data?.message || '加载项目账目失败，请检查网络后重试'
   } finally {
-    loadingRecords.value = false
+    if (requestId === latestRequest) loadingRecords.value = false
   }
 }
 
@@ -1690,7 +1639,7 @@ const changePageSize = () => {
   loadRecords()
 }
 
-const toggleSelectAll = () => {}
+
 
 // 历史 PDF 发票预览缺失/是浏览器渲染的 JPEG 时，请后端用 PyMuPDF 重渲染 PNG
 const previewBackfillTried = new Set()
@@ -1699,7 +1648,7 @@ const previewBackfillTried = new Set()
 const isLegacyPreviewKey = (key) => /\.jpe?g(\?|$)/i.test(String(key || ''))
 
 const ensureInvoicePreview = async (record, force = false) => {
-  if (!record?.record_id || !record.has_invoice) return
+  if (!record?.record_id || record.record_type === 'invoice' || !record.has_invoice) return
   if (!force && previewBackfillTried.has(record.record_id)) return
   previewBackfillTried.add(record.record_id)
 
@@ -1914,7 +1863,7 @@ const transferRecord = async () => {
     return
   }
 
-  if (!confirm(`确定要将"${editingRecord.value.item_name}"转移到比赛"${targetEvent.event_name}"吗？\n\n转移后该记录将清除报销状态。`)) {
+  if (!confirm(`确定要将"${editingRecord.value.item_name}"转移到比赛"${targetEvent.event_name}"吗？`)) {
     return
   }
 
@@ -1965,8 +1914,16 @@ const closeAddModal = () => {
 
 // 根据ID获取记录名称
 const getRecordNameById = (id) => {
-  const record = records.value.find(r => (r.display_id || r.record_id) === id)
+  const record = records.value.find(r => r.display_id === id)
   return record ? record.item_name : id
+}
+
+const openBatchTransfer = () => {
+  if (selectedRecords.value.some(id => !String(id).startsWith('P'))) {
+    showToast('独立发票不支持转移，请只勾选购买记录', 'error')
+    return
+  }
+  showBatchTransferModal.value = true
 }
 
 // 批量转移记录
@@ -1982,7 +1939,7 @@ const confirmBatchTransfer = async () => {
     return
   }
 
-  if (!confirm(`确定要将 ${selectedRecords.value.length} 条记录转移到比赛"${targetEvent.event_name}"吗？\n\n转移后将清除这些记录的报销状态。`)) {
+  if (!confirm(`确定要将 ${selectedRecords.value.length} 条记录转移到比赛"${targetEvent.event_name}"吗？`)) {
     return
   }
 
@@ -2951,7 +2908,7 @@ const saveRecord = async () => {
         .filter(value => Number.isFinite(value) && value > 0)
       const invoiceTotal = Math.round(invoiceAmounts.reduce((sum, value) => sum + value, 0) * 100) / 100
 
-      if (invoiceTotal > 0 && !Number(payload.total_amount)) {
+      if (invoiceTotal > 0) {
         payload.total_amount = invoiceTotal
         payload.amount = invoiceTotal
       }
@@ -3014,12 +2971,29 @@ const saveRecord = async () => {
   }
 }
 
+const recordEndpoint = (record) => {
+  if (record.record_type === 'invoice') return `/invoices/${record.record_id}`
+  if (record.record_type === 'purchase') return `/records/${record.record_id}`
+  throw new Error('未知的记录类型')
+}
+
+const editRemarks = async (record) => {
+  const remarks = window.prompt('修改已报销记录的备注', record.remarks || '')
+  if (remarks === null || remarks === record.remarks) return
+  try {
+    await $api.put(recordEndpoint(record), { remarks })
+    await loadRecords()
+  } catch (error) {
+    showToast(error.response?.data?.message || '备注保存失败', 'error')
+  }
+}
+
 const deleteSingle = async (record) => {
   if (!confirm(`确定要删除"${record.item_name}"这条记录吗？`)) return
   
   try {
     const token = localStorage.getItem('token')
-    await $api.delete(`/records/${record.record_id}`, {
+    await $api.delete(recordEndpoint(record), {
       headers: { Authorization: `Bearer ${token}` }
     })
     await loadRecords()
@@ -3034,16 +3008,19 @@ const deleteSelected = async () => {
   
   let successCount = 0
   for (const id of [...selectedRecords.value]) {
-    const record = records.value.find(r => (r.display_id || r.record_id) == id || r.record_id == id)
+    const record = records.value.find(r => r.display_id === id)
     if (!record) continue
     try {
-      await $api.delete(`/records/${record.record_id}`)
+      await $api.delete(recordEndpoint(record))
       successCount++
     } catch (e) {
       console.error('删除失败:', e)
     }
   }
   
+  if (successCount !== selectedRecords.value.length) {
+    showToast(`已删除 ${successCount} 条，另有 ${selectedRecords.value.length - successCount} 条未删除`, 'error')
+  }
   selectedRecords.value = []
   await loadRecords()
   eventStore.refreshAfterMutation(Number(eventId.value))
@@ -3074,18 +3051,18 @@ const batchReimburse = async () => {
   
   // 先检查是否有可以报销的记录
   const validRecords = records.value.filter(r => 
-    selectedRecords.value.includes(r.display_id || r.record_id) && 
+    selectedRecords.value.includes(r.display_id) &&
     r.has_invoice && 
     !r.is_reimbursed
   )
   
   if (validRecords.length === 0) {
     const hasInvoiceless = records.value.some(r => 
-      selectedRecords.value.includes(r.display_id || r.record_id) && 
+      selectedRecords.value.includes(r.display_id) &&
       !r.has_invoice
     )
     const allReimbursed = records.value.some(r => 
-      selectedRecords.value.includes(r.display_id || r.record_id) && 
+      selectedRecords.value.includes(r.display_id) &&
       r.is_reimbursed
     )
     
@@ -3105,7 +3082,7 @@ const batchReimburse = async () => {
   
   for (const id of [...selectedRecords.value]) {
     const record = records.value.find(r => 
-      String(r.display_id) === String(id) || String(r.record_id) === String(id)
+      r.display_id === id
     )
     if (!record) {
       skipCount++
