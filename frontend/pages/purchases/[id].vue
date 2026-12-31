@@ -307,49 +307,8 @@
                   <span v-if="receiptDrafts.length > 0" class="file-count-badge">{{ receiptDrafts.length }} 张</span>
                   <span class="required-tag">必填</span>
                 </div>
-                <div
-                  class="upload-area multi-file-area"
-                  :class="{ 'drag-over': receiptDragOver }"
-                  @dragover="onReceiptDragOver"
-                  @dragleave="onReceiptDragLeave"
-                  @drop="onReceiptDrop"
-                >
-                  <input ref="receiptInput" type="file" accept="image/*" multiple @change="handleReceiptUpload" hidden />
-                  <div v-if="receiptDrafts.length === 0" class="upload-placeholder" @click="$refs.receiptInput.click()">
-                    <div class="upload-icon-circle">
-                      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                    </div>
-                    <p class="upload-main-text">点击或拖拽上传购物凭证图片</p>
-                    <p class="upload-hint">支持 JPG、PNG 格式，可一次选择多张</p>
-                    <div v-if="receiptUploadProgress > 0" class="upload-progress-bar">
-                      <div class="upload-progress-fill" :style="{ width: receiptUploadProgress + '%' }"></div>
-                    </div>
-                  </div>
-                  <div v-else class="file-grid">
-                    <div v-for="(item, index) in receiptDrafts" :key="item.uid" class="file-grid-item">
-                      <img
-                        v-if="!item.is_pdf"
-                        :src="getFullImageUrl(item.preview_url || item.file_url)"
-                        class="file-grid-thumb"
-                        loading="lazy"
-                        decoding="async"
-                        @click.stop="showImageModal(item.preview_url || item.file_url)"
-                      />
-                      <div v-else class="file-grid-thumb file-grid-doc" @click.stop="downloadDraftFile(item)">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                        <span>PDF</span>
-                      </div>
-                      <span class="file-grid-name" :title="item.original_filename">{{ item.original_filename || '凭证' }}</span>
-                      <button type="button" class="file-grid-remove" @click.stop="removeReceiptAt(index)" title="移除">
-                        <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                      </button>
-                    </div>
-                    <div class="file-grid-add" @click.stop="$refs.receiptInput.click()">
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                      <span>添加</span>
-                    </div>
-                  </div>
-                </div>
+                <AttachmentPicker :items="receiptDrafts" :busy="saving || receiptUploading" :progress="receiptUploadProgress"
+                  :image-url="getFullImageUrl" @add="processReceiptFiles" @remove="removeReceiptAt" @open="openReceipt" />
               </div>
 
               <!-- 发票信息 -->
@@ -377,55 +336,9 @@
                       <button type="button" @click="aiParseError = ''" class="ai-error-close">&times;</button>
                     </div>
 
-                    <!-- 上传发票（支持多份） -->
-                    <div
-                      class="invoice-upload-zone multi-file-area"
-                      :class="{ 'drag-over': invoiceDragOver }"
-                      @dragover="onInvoiceDragOver"
-                      @dragleave="onInvoiceDragLeave"
-                      @drop="onInvoiceDrop"
-                    >
-                      <input ref="invoiceInput" :disabled="invoiceBusy" type="file" accept=".pdf,image/*,.jpg,.jpeg,.png" multiple @change="handleInvoiceUpload" hidden />
-                      <div v-if="invoiceDrafts.length === 0" class="upload-placeholder" @click="$refs.invoiceInput.click()">
-                        <div class="upload-icon-circle amber">
-                          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-                        </div>
-                        <p class="upload-main-text">点击或拖拽上传发票文件</p>
-                        <p class="upload-hint">支持 PDF、JPG、PNG 格式，可一次选择多份</p>
-                        <div v-if="invoiceUploadProgress > 0" class="upload-progress-bar">
-                          <div class="upload-progress-fill" :style="{ width: invoiceUploadProgress + '%' }"></div>
-                        </div>
-                      </div>
-                      <div v-else class="file-grid">
-                        <div v-for="(item, index) in invoiceDrafts" :key="item.uid" class="file-grid-item" :class="{ selected: index === previewIndex }">
-                          <img
-                            v-if="!item.is_pdf"
-                            :src="getFullImageUrl(item.preview_url || item.file_url)"
-                            class="file-grid-thumb"
-                            loading="lazy"
-                            decoding="async"
-                            @click.stop="selectInvoiceDraft(index)"
-                          />
-                          <div v-else class="file-grid-thumb file-grid-doc" @click.stop="selectInvoiceDraft(index)">
-                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                            <span>PDF</span>
-                          </div>
-                          <span
-                            v-if="item.parse_status"
-                            class="file-grid-status"
-                            :class="'is-' + item.parse_status"
-                          >{{ invoiceParseStatusText(item) }}</span>
-                          <span class="file-grid-name" :title="item.original_filename">{{ item.original_filename || '发票文件' }}</span>
-                          <button type="button" class="file-grid-remove" @click.stop="removeInvoiceAt(index)" :disabled="invoiceBusy" title="移除">
-                            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                          </button>
-                        </div>
-                        <div class="file-grid-add" @click.stop="$refs.invoiceInput.click()">
-                          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                          <span>添加</span>
-                        </div>
-                      </div>
-                    </div>
+                    <AttachmentPicker invoice :items="invoiceDrafts" :busy="invoiceBusy" :progress="invoiceUploadProgress"
+                      :image-url="getFullImageUrl" :selected="previewIndex" @add="processInvoiceFiles"
+                      @remove="removeInvoiceAt" @open="selectInvoiceDraft" />
                     <p class="invoice-upload-tip">可多选 PDF 或图片。逐张核对金额，移除和编辑将在保存后生效。</p>
 
                     <InvoiceEditor v-if="invoiceDrafts.length" :items="invoiceDrafts" :selected="previewIndex"
@@ -785,6 +698,7 @@
 import PageHeader from '~/components/common/PageHeader.vue'
 import PagePagination from '~/components/common/PagePagination.vue'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import AttachmentPicker from '~/components/purchase/AttachmentPicker.vue'
 import InvoiceEditor from '~/components/purchase/InvoiceEditor.vue'
 import { calculateFileMD5, collectUploads, invoiceSummary, removeDraft, toInvoiceEntry } from '~/utils/invoiceDrafts'
 import PurchaseStats from '~/components/purchase/PurchaseStats.vue'
@@ -961,6 +875,7 @@ const clearDrafts = () => {
   draftSession++
   revokeDraftBlobs(removedInvoices.value.map(entry => entry.item))
   removedInvoices.value = []
+  receiptUploadProgress.value = invoiceUploadProgress.value = 0
   parsingInvoice.value = invoiceUploading.value = receiptUploading.value = false
   invoiceImageLoading.value = false
   revokeDraftBlobs(receiptDrafts.value)
@@ -1012,14 +927,6 @@ const editInvoice = (index, patch) => {
   applyInvoiceSummaryToForm()
 }
 
-const invoiceParseStatusText = (item) => {
-  if (item.parse_status === 'manual') return '手动填写'
-  if (item.parse_status === 'parsing') return '解析中'
-  if (item.parse_status === 'parsed') return '已解析'
-  if (item.parse_status === 'failed') return '解析失败'
-  return '待解析'
-}
-
 const formatAmount = (value) => {
   const num = Number(value)
   if (!Number.isFinite(num)) return '0.00'
@@ -1053,9 +960,6 @@ function normalizeDetailFile(file) {
   }
 }
 
-// 拖拽上传状态
-const receiptDragOver = ref(false)
-const invoiceDragOver = ref(false)
 const receiptUploadProgress = ref(0)
 const invoiceUploadProgress = ref(0)
 const receiptUploading = ref(false)
@@ -1812,38 +1716,6 @@ const resetForm = () => {
   aiParseError.value = ''
 }
 
-// ============ 拖拽上传处理 ============
-function onReceiptDragOver(e) {
-  e.preventDefault()
-  receiptDragOver.value = true
-}
-function onReceiptDragLeave() {
-  receiptDragOver.value = false
-}
-function onReceiptDrop(e) {
-  e.preventDefault()
-  receiptDragOver.value = false
-  const files = e.dataTransfer?.files
-  if (files && files.length > 0) {
-    processReceiptFiles(files)
-  }
-}
-function onInvoiceDragOver(e) {
-  e.preventDefault()
-  invoiceDragOver.value = true
-}
-function onInvoiceDragLeave() {
-  invoiceDragOver.value = false
-}
-function onInvoiceDrop(e) {
-  e.preventDefault()
-  invoiceDragOver.value = false
-  const files = e.dataTransfer?.files
-  if (files && files.length > 0) {
-    processInvoiceFiles(files)
-  }
-}
-
 // 图片压缩（用于预览优化）
 function compressImageForPreview(file, maxWidth = 800, quality = 0.85) {
   return new Promise((resolve, reject) => {
@@ -1881,11 +1753,12 @@ async function processReceiptFiles(fileList) {
   const files = Array.from(fileList || [])
   if (!files.length) return
   receiptUploading.value = true
+  const initialCount = receiptDrafts.value.length
   receiptUploadProgress.value = 10
   try {
     for (const file of files) {
-      if (!file.type || !file.type.startsWith('image/')) {
-        showToast(`「${file.name}」不是图片格式，已跳过`, 'error')
+      if (!/\.(png|jpe?g)$/i.test(file.name) || (file.type && !file.type.startsWith('image/'))) {
+        showToast(`「${file.name}」只支持 JPG、PNG 格式，已跳过`, 'error')
         continue
       }
       // 压缩预览图
@@ -1898,6 +1771,11 @@ async function processReceiptFiles(fileList) {
       if (session !== draftSession) {
         URL.revokeObjectURL(blobUrl)
         return
+      }
+      if (fileMd5 && receiptDrafts.value.some(item => item.file_md5 === fileMd5)) {
+        URL.revokeObjectURL(blobUrl)
+        showToast('已跳过重复的购物凭证', 'info')
+        continue
       }
       receiptDrafts.value.push(createFileDraft({
         file,
@@ -1912,8 +1790,8 @@ async function processReceiptFiles(fileList) {
     }
     syncPrimaryFormFiles()
     receiptUploadProgress.value = 100
-    if (receiptDrafts.value.length) {
-      showToast(`已添加 ${receiptDrafts.value.length} 张购物凭证，提交后上传`, 'success')
+    if (receiptDrafts.value.length > initialCount) {
+      showToast(`已添加 ${receiptDrafts.value.length - initialCount} 张购物凭证，提交后上传`, 'success')
     }
   } catch (err) {
     showToast('文件处理失败，请重试', 'error')
@@ -2037,13 +1915,6 @@ function onImageLazyError(url) {
   imageErrorMap.value[url] = true
 }
 
-const handleReceiptUpload = async (e) => {
-  const files = Array.from(e.target.files || [])
-  if (!files.length) return
-  e.target.value = ''
-  await processReceiptFiles(files)
-}
-
 /**
  * 上传 PDF 到服务端换取 PNG 预览，并把 file_key/preview_key 回填到草稿。
  *
@@ -2102,14 +1973,14 @@ async function preparePdfPreview(item) {
   }
 }
 
-const handleInvoiceUpload = async (e) => {
-  const files = Array.from(e.target.files || [])
-  if (!files.length) return
-  e.target.value = ''
-  await processInvoiceFiles(files)
+function openReceipt(index) {
+  const item = receiptDrafts.value[index]
+  if (item.is_pdf) return downloadDraftFile(item)
+  showImageModal(item.preview_url || item.file_url)
 }
 
 const removeReceiptAt = (index) => {
+  if (saving.value || receiptUploading.value) return
   const [removed] = receiptDrafts.value.splice(index, 1)
   if (removed?.blob_url) URL.revokeObjectURL(removed.blob_url)
   syncPrimaryFormFiles()
@@ -3507,66 +3378,6 @@ const formatMoney = (val) => {
   border-radius: 4px;
 }
 
-/* ========== 上传区域 ========== */
-.upload-area {
-  border: 2px dashed #d1d5db;
-  border-radius: 12px;
-  padding: 1.5rem;
-  text-align: center;
-  cursor: pointer;
-  min-height: 120px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #fff;
-}
-.upload-area:hover { border-color: #667eea; background: #f8faff; }
-.upload-area.has-file { border-style: solid; border-color: #10b981; background: #f0fdf4; }
-.upload-area.drag-over {
-  border-color: #667eea;
-  background: #eef2ff;
-  border-style: solid;
-  box-shadow: 0 0 0 3px rgba(102,126,234,.15);
-}
-
-/* 上传进度条 */
-.upload-progress-bar {
-  width: 100%;
-  max-width: 200px;
-  height: 4px;
-  background: #e2e8f0;
-  border-radius: 2px;
-  overflow: hidden;
-  margin-top: 4px;
-}
-.upload-progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #667eea, #764ba2);
-  border-radius: 2px;
-  transition: width .3s ease;
-}
-
-.invoice-upload-zone.drag-over {
-  border-color: #f59e0b;
-  background: #fffbeb;
-  border-style: solid;
-  box-shadow: 0 0 0 3px rgba(245,158,11,.15);
-}
-
-.upload-placeholder { color: #94a3b8; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.upload-icon-circle {
-  width: 52px; height: 52px; border-radius: 50%;
-  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
-  color: #6366f1;
-  display: flex; align-items: center; justify-content: center;
-}
-.upload-icon-circle.amber {
-  background: linear-gradient(135deg, #fffbeb, #fef3c7);
-  color: #f59e0b;
-}
-.upload-main-text { font-size: 0.88rem; font-weight: 500; color: #475569; margin: 0; }
-.upload-hint { font-size: 0.75rem; color: #94a3b8; margin: 0; }
-
 .file-preview { position: relative; display: inline-block; }
 .preview-img {
   max-width: 280px; max-height: 180px;
@@ -3636,20 +3447,6 @@ const formatMoney = (val) => {
 
 .invoice-details { display: flex; flex-direction: column; gap: 1rem; }
 
-/* ========== 发票上传区 ========== */
-.invoice-upload-zone {
-  border: 2px dashed #e2e8f0;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  overflow: hidden;
-}
-.invoice-upload-zone:hover { border-color: #f59e0b; background: #fffbeb; }
-.invoice-upload-zone.has-file {
-  border-style: solid;
-  border-color: #fde68a;
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-}
 .invoice-file-bar {
   display: flex; align-items: center; gap: 12px;
   padding: 14px 16px;
@@ -4071,51 +3868,12 @@ const formatMoney = (val) => {
   padding: 2rem; color: #9ca3af; font-size: 0.8rem;
 }
 
-/* ============ 多文件上传网格 ============ */
-.multi-file-area { align-items: stretch; justify-content: flex-start; padding: .75rem; min-height: 130px; }
-.file-grid { display: flex; flex-wrap: wrap; gap: .6rem; width: 100%; align-content: flex-start; }
-.file-grid-item { position: relative; width: 96px; display: flex; flex-direction: column; gap: 4px; }
-.file-grid-thumb {
-  width: 96px; height: 96px; object-fit: cover;
-  border-radius: 10px; border: 1px solid #e2e8f0; background: #f8fafc; cursor: pointer;
-}
-.file-grid-doc {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  color: #b45309; background: #fffbeb; border: 1px dashed #fcd34d; font-size: 11px; font-weight: 600;
-}
-.file-grid-name { font-size: 11px; color: #64748b; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.file-grid-remove {
-  position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%;
-  background: #ef4444; color: #fff; border: none; display: flex; align-items: center; justify-content: center;
-  cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.25); padding: 0;
-}
-.file-grid-add {
-  width: 96px; height: 96px; border-radius: 10px; border: 1.5px dashed #cbd5e1; color: #94a3b8;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  font-size: 11px; cursor: pointer; transition: all .15s ease; background: #fff;
-}
-.file-grid-add:hover { border-color: #10b981; color: #10b981; background: #f0fdf4; }
 .file-count-badge { padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: #047857; background: #d1fae5; }
 .file-count-badge.amber { color: #92400e; background: #fef3c7; }
 .invoice-upload-tip { margin: 8px 0 0; font-size: 11px; color: #94a3b8; line-height: 1.5; }
 
-/* 磁贴上的逐张解析状态 */
-.file-grid-status {
-  position: absolute; left: 4px; top: 4px; z-index: 2;
-  padding: 1px 6px; border-radius: 8px;
-  font-size: 10px; font-weight: 600; line-height: 1.5;
-  color: #fff; background: rgba(100, 116, 139, .92);
-  pointer-events: none; white-space: nowrap;
-}
-.file-grid-status.is-parsed { background: rgba(16, 185, 129, .95); }
-.file-grid-status.is-failed { background: rgba(239, 68, 68, .95); }
-.file-grid-status.is-parsing { background: rgba(245, 158, 11, .95); }
-.file-grid-status.is-pending { background: rgba(148, 163, 184, .95); }
-
 .removed-invoices { display: flex; gap: 10px; align-items: center; margin-top: 12px; color: #475569; font-size: 13px; }
 .removed-invoices button { color: #4338ca; background: white; border: 1px solid #c7d2fe; border-radius: 7px; padding: 7px 10px; cursor: pointer; }
-.file-grid-item.selected { outline: 2px solid #d97706; outline-offset: 2px; }
-.file-grid-status.is-manual { background: #4f46e5; }
 
 /* ============ 「无法开票」单选框 ============ */
 .invoice-status-checkbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin-left: auto; user-select: none; }
@@ -4181,9 +3939,6 @@ const formatMoney = (val) => {
   .image-thumb { width: 70px; height: 70px; }
   .zoomed-image { max-width: 98vw; max-height: 90vh; }
   .section-header-row { flex-wrap: wrap; }
-  .upload-area { min-height: 100px; padding: 1rem; }
-  .upload-icon-circle { width: 44px; height: 44px; }
-  .upload-icon-circle svg { width: 22px; height: 22px; }
   .invoice-thumbnail { max-width: 100%; max-height: 150px; }
   .fixed-preview-box { width: 100%; max-width: 280px; height: 180px; }
   .zoom-controls { bottom: 12px; }
