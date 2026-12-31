@@ -51,6 +51,49 @@ body::before {
   }
 }
 
+/* 移动端通用底座（仅小屏生效，避免影响桌面布局） */
+@media (max-width: 768px) {
+  /* 底部安全区：为固定底部操作区/iPhone home indicator 预留空间 */
+  .safe-area-bottom {
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  /* 通用表格横向滚动容器：表格列多时保持可读宽度，由容器产生滚动 */
+  .table-scroll {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+  .table-scroll > table {
+    min-width: 640px;
+  }
+
+  /* 通用弹窗底座：宽度自适应、限制高度、避免超出视口 */
+  .modal-overlay {
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  }
+  .modal-content,
+  .confirm-modal,
+  .member-modal {
+    width: min(100%, 520px);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 长文本/错误信息在小屏允许换行，避免被省略号截断到不可读 */
+  .ipl-error,
+  .history-error {
+    max-width: none;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* 遵循减少动效偏好设置 */
 @media (prefers-reduced-motion: reduce) {
   * {

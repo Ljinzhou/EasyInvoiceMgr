@@ -93,6 +93,47 @@ class EventMember(db.Model):
 
     __table_args__ = (db.UniqueConstraint('event_id', 'user_id'),)
 
+    @classmethod
+    def join_or_restore(cls, event_id, user_id, role_in_event, joined_by=None, join_source=None):
+        """加入或复活赛事成员，规避 (event_id, user_id) 唯一约束冲突。
+
+        由于该唯一约束不含 is_deleted，被移除的成员（软删除）记录仍占用索引槽位。
+        若只查 is_deleted=False 后再 INSERT，用户「加入→被移除→再次加入」时必然
+        触发 UNIQUE constraint failed。此方法先按 (event_id, user_id) 查任意状态的
+        记录：命中软删除行则原地复活并刷新加入信息；命中有效行则只补齐此前为空的
+        审计字段、不覆盖已有角色；只有完全不存在时才 INSERT 新行。
+
+        返回 (member, created)：created=True 表示真正新建了行（含复活软删除行）。
+        """
+        now = _utcnow()
+        member = cls.query.filter_by(event_id=event_id, user_id=user_id).first()
+        if member:
+            if member.is_deleted:
+                # 复活：被管理员移除后重新加入
+                member.is_deleted = False
+                member.join_time = now
+                member.role_in_event = role_in_event
+                member.joined_by = joined_by
+                member.join_source = join_source
+                member.updated_at = now
+                return member, True
+            # 有效成员：仅补齐此前为空的审计字段，不覆盖已有角色
+            if joined_by is not None and not member.joined_by:
+                member.joined_by = joined_by
+            if join_source and not member.join_source:
+                member.join_source = join_source
+            return member, False
+        member = cls(
+            event_id=event_id,
+            user_id=user_id,
+            role_in_event=role_in_event,
+            joined_by=joined_by,
+            join_source=join_source,
+            join_time=now,
+        )
+        db.session.add(member)
+        return member, True
+
 
 class Invoice(db.Model):
     __tablename__ = 'invoices'

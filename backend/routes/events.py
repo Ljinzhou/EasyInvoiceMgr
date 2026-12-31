@@ -177,31 +177,20 @@ def _serialize_my_join_request(event_id, user_id):
 def _grant_membership(event, user_id, reviewer_id, join_source, role=None):
     """把用户加进赛事成员表，并记录是审核人/操作人加的。
 
-    已存在的成员行不重复插入，只补齐此前为空的 joined_by/join_source。
-    返回 (member, created)。
+    已存在的成员行不重复插入，只补齐此前为空的 joined_by/join_source；
+    若命中的是被移除的软删除行，则原地复活（修复「移除后再次加入」的
+    UNIQUE 约束冲突）。返回 (member, created)。
     """
-    existing = EventMember.query.filter_by(
-        event_id=event.event_id, user_id=user_id, is_deleted=False
-    ).first()
-    if existing:
-        if not existing.joined_by:
-            existing.joined_by = reviewer_id
-        if not existing.join_source:
-            existing.join_source = join_source
-        return existing, False
-
     member_user = User.query.get(user_id)
     if role is None:
         role = 'teacher' if (member_user and member_user.user_type == 'teacher') else 'member'
-    member = EventMember(
+    return EventMember.join_or_restore(
         event_id=event.event_id,
         user_id=user_id,
         role_in_event=role,
         joined_by=reviewer_id,
-        join_source=join_source
+        join_source=join_source,
     )
-    db.session.add(member)
-    return member, True
 
 
 @events_bp.route('/events', methods=['POST'])
@@ -267,35 +256,25 @@ def create_event():
 
         # 如果指定了负责人，自动将负责人添加为赛事成员
         if event.leader_id:
-            existing = EventMember.query.filter_by(
-                event_id=event.event_id, user_id=event.leader_id, is_deleted=False
-            ).first()
-            if not existing:
-                leader_user = User.query.get(event.leader_id)
-                role = leader_user.user_type if leader_user and leader_user.user_type in ['teacher', 'student_admin'] else 'teacher'
-                leader_member = EventMember(
-                    event_id=event.event_id,
-                    user_id=event.leader_id,
-                    role_in_event=role,
-                    joined_by=current_user_id,
-                    join_source='leader'
-                )
-                db.session.add(leader_member)
+            leader_user = User.query.get(event.leader_id)
+            role = leader_user.user_type if leader_user and leader_user.user_type in ['teacher', 'student_admin'] else 'teacher'
+            EventMember.join_or_restore(
+                event_id=event.event_id,
+                user_id=event.leader_id,
+                role_in_event=role,
+                joined_by=current_user_id,
+                join_source='leader'
+            )
 
         # 同时将创建者添加为赛事成员
         if event.creator_id != event.leader_id:
-            existing_creator = EventMember.query.filter_by(
-                event_id=event.event_id, user_id=event.creator_id, is_deleted=False
-            ).first()
-            if not existing_creator:
-                creator_member = EventMember(
-                    event_id=event.event_id,
-                    user_id=event.creator_id,
-                    role_in_event='teacher',
-                    joined_by=current_user_id,
-                    join_source='creator'
-                )
-                db.session.add(creator_member)
+            EventMember.join_or_restore(
+                event_id=event.event_id,
+                user_id=event.creator_id,
+                role_in_event='teacher',
+                joined_by=current_user_id,
+                join_source='creator'
+            )
 
         db.session.commit()
 
@@ -483,18 +462,14 @@ def update_event(event_id):
             event.leader_id = data['leader_id']
             # 如果设置了负责人，确保负责人是赛事成员
             if event.leader_id:
-                existing = EventMember.query.filter_by(
-                    event_id=event_id, user_id=event.leader_id, is_deleted=False
-                ).first()
-                if not existing:
-                    leader_user = User.query.get(event.leader_id)
-                    role = leader_user.user_type if leader_user and leader_user.user_type in ['teacher', 'student_admin'] else 'teacher'
-                    leader_member = EventMember(
-                        event_id=event_id,
-                        user_id=event.leader_id,
-                        role_in_event=role
-                    )
-                    db.session.add(leader_member)
+                leader_user = User.query.get(event.leader_id)
+                role = leader_user.user_type if leader_user and leader_user.user_type in ['teacher', 'student_admin'] else 'teacher'
+                EventMember.join_or_restore(
+                    event_id=event_id,
+                    user_id=event.leader_id,
+                    role_in_event=role,
+                    join_source='leader'
+                )
         if 'total_budget' in data:
             event.total_budget = data['total_budget']
         if 'status' in data and data['status'] is not None:
@@ -1086,26 +1061,25 @@ def add_event_member(event_id):
         if not target_user:
             return jsonify({'code': 404, 'message': '目标用户不存在', 'data': None}), 404
         
-        # 检查用户是否已经是赛事成员
+        # 检查用户是否已经是赛事成员（有效成员不允许重复添加）
         existing_member = EventMember.query.filter_by(
             event_id=event_id,
             user_id=user_id,
             is_deleted=False
         ).first()
-        
+
         if existing_member:
             return jsonify({'code': 400, 'message': '该用户已经是赛事成员', 'data': None}), 400
-        
-        # 添加成员
-        member = EventMember(
+
+        # 加入或复活：若存在被移除的软删除行则原地复活，避免 UNIQUE 约束冲突
+        member, _created = EventMember.join_or_restore(
             event_id=event_id,
             user_id=user_id,
             role_in_event=role_in_event,
             joined_by=current_user_id,
             join_source='direct_add'
         )
-        
-        db.session.add(member)
+
         db.session.commit()
         
         logger.info(f'赛事成员添加成功: event_id={event_id}, user_id={user_id}, role={role_in_event}')

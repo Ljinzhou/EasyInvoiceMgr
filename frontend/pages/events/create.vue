@@ -740,5 +740,9 @@ input:checked + .slider:before {
     align-items: flex-start;
     gap: 0.5rem;
   }
+  /* 审核方式两个选项在窄屏改为纵向堆叠，避免文字拥挤/溢出 */
+  .review-mode-group {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

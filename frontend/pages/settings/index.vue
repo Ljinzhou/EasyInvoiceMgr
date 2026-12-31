@@ -2122,7 +2122,12 @@ useHead({ title: '系统设置 - 财务管理系统' })
   .restore-file-card { flex-wrap: wrap; }
   .history-item { flex-direction: column; align-items: flex-start; }
   .history-actions { align-self: flex-end; }
-  .modal-content { padding: 1.5rem; }
+  .modal-content {
+    padding: 1.5rem;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 @media (max-width: 480px) {
   .page-header h1 { font-size: 1.15rem; }

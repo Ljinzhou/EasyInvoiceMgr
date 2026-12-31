@@ -3209,6 +3209,10 @@ const formatMoney = (val) => {
   border-collapse: collapse;
 }
 
+@media (max-width: 768px) {
+  .records-table { min-width: 900px; }
+}
+
 .records-table th {
   background: #f8f9fa;
   padding: 12px 16px;
@@ -4728,6 +4732,10 @@ const formatMoney = (val) => {
   .transfer-btn { width: 100%; min-height: 44px; justify-content: center; }
   .zoom-close-btn { top: 10px; right: 10px; }
   .toast-notification { left: 16px; right: 16px; max-width: none; top: 16px; }
+  /* 固定尺寸元素在窄屏收缩，避免溢出弹窗/容器 */
+  .image-loading, .image-error { min-width: 0; width: 100%; }
+  .fixed-preview-box { width: min(280px, 100%); height: auto; aspect-ratio: 280 / 200; }
+  .detail-file-name { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 }
 
 @media (max-width: 480px) {
@@ -4765,7 +4773,7 @@ const formatMoney = (val) => {
   .toolbar-right { width: 100%; justify-content: space-between; }
   .personal-toggle { font-size: 12px; }
   .search-input { min-height: 44px; }
-  .btn-view-sm, .btn-edit-sm, .btn-reimburse-sm, .btn-delete-sm { min-width: 40px; min-height: 40px; font-size: 13px; }
+  .btn-view-sm, .btn-edit-sm, .btn-reimburse-sm, .btn-delete-sm { min-width: 44px; min-height: 44px; font-size: 13px; }
   .header-actions { flex-wrap: wrap; gap: 0.4rem; }
   .header-actions .action-button { min-height: 44px; font-size: 13px; flex: 1; min-width: calc(50% - 0.4rem); }
   .not-member-notice { font-size: .78rem; padding: .6rem .8rem; }

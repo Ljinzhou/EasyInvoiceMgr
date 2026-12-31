@@ -363,7 +363,10 @@ const selectedEvent = computed(() => {
 })
 const isOngoingSummary = computed(() => selectedEventId.value === 'ongoing')
 const isAllSummary = computed(() => selectedEventId.value === null)
-const ongoingEvents = computed(() => eventStore.events.filter(e => e.status === 'ongoing'))
+// 总览面板的「进行中的项目」只统计当前用户已加入的比赛，不统计未加入的项目。
+// 注意：不要改 eventStore.events / totalStats —— 购买记录页(/purchases)依赖它们展示全量比赛统计。
+const isJoinedEvent = (e: any) => e.is_member !== false
+const ongoingEvents = computed(() => eventStore.events.filter(e => e.status === 'ongoing' && isJoinedEvent(e)))
 const finishedEvents = computed(() => eventStore.events.filter(e => e.status === 'finished'))
 
 // 统计数据
@@ -1127,8 +1130,10 @@ onMounted(async () => {
   .empty-state h2 { font-size: 1.15rem; }
   .action-card { min-width: 100%; }
   .ranking-item { flex-wrap: wrap; gap: 0.5rem; }
+  .ranking-item > * { min-width: 0; }
   .rank-amount-col { min-width: 100%; flex-direction: row; align-items: center; gap: 8px; }
   .rank-bar-bg { flex: 1; }
+  .rank-name, .ranking-item .rank-user { overflow-wrap: anywhere; }
   .header-right { flex-direction: column; align-items: stretch; }
   .project-selector { max-width: none; width: 100%; }
 }

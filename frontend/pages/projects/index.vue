@@ -2099,6 +2099,8 @@ const deleteEvent = async () => {
   .member-modal__body { padding: 1rem; }
   .member-modal__footer { flex-direction: column; }
   .member-modal__btn { width: 100%; justify-content: center; min-height: 44px; }
+  /* 审核方式两个选项在窄屏改为纵向堆叠 */
+  .review-mode-group { grid-template-columns: 1fr; }
 }
 
 /* 操作按钮样式 */

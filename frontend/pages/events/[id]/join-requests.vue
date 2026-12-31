@@ -509,5 +509,23 @@ onMounted(async () => {
 @media (max-width: 640px) {
   .request-card { flex-direction: column; align-items: stretch; }
   .request-actions { justify-content: flex-end; }
+  .filter-tab,
+  .btn-secondary,
+  .btn-approve,
+  .btn-reject {
+    min-height: 44px;
+    padding: 0.5rem 1rem;
+  }
+  .request-name-row,
+  .request-meta { flex-wrap: wrap; }
+}
+
+@media (max-width: 480px) {
+  .join-requests-page { padding: 1rem 0.75rem 3rem; }
+  .page-header { gap: 0.6rem; }
+  .page-title { flex-basis: 100%; }
+  .request-actions { width: 100%; }
+  .request-actions .btn-approve,
+  .request-actions .btn-reject { flex: 1; }
 }
 </style>

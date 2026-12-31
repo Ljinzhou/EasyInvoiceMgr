@@ -493,6 +493,10 @@ const formatDateTime = (dateStr) => {
   border-collapse: collapse;
 }
 
+@media (max-width: 768px) {
+  .codes-table { min-width: 760px; }
+}
+
 .codes-table th {
   background: #f8f9fa;
   padding: 12px 16px;

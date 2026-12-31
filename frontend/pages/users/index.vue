@@ -1264,6 +1264,10 @@ const deleteUser = async () => {
   border-collapse: collapse;
 }
 
+@media (max-width: 768px) {
+  .users-table { min-width: 720px; }
+}
+
 .users-table th {
   background: #f8f9fa;
   padding: 12px 16px;
@@ -1653,7 +1657,7 @@ const deleteUser = async () => {
   .avatar-sm, .avatar-default-sm { width: 30px; height: 30px; }
   .btn-edit-sm, .btn-delete-sm, .btn-enable-sm, .btn-disable-sm,
   .btn-password-sm, .btn-reset-password {
-    min-width: 32px; min-height: 32px; padding: 4px 8px;
+    min-width: 44px; min-height: 44px; padding: 6px 8px;
   }
   .row-actions { gap: 6px; }
   .modal-body { padding: 1rem; }

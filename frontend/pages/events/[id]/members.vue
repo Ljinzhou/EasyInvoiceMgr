@@ -702,6 +702,10 @@ const formatDate = (dateStr) => {
   border-collapse: collapse;
 }
 
+@media (max-width: 768px) {
+  .members-table { min-width: 820px; }
+}
+
 .members-table th {
   background: #f8f9fa;
   padding: 12px 16px;
@@ -1031,6 +1035,6 @@ const formatDate = (dateStr) => {
   .members-table td { padding: 10px 12px; font-size: 12px; }
   .members-table-container { border-radius: 8px; }
   .avatar-sm { width: 30px; height: 30px; }
-  .btn-edit-sm, .btn-remove-sm { min-width: 44px; min-height: 36px; }
+  .btn-edit-sm, .btn-remove-sm { min-width: 44px; min-height: 44px; }
 }
 </style>

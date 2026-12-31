@@ -629,4 +629,82 @@ th {
   background: #dc3545;
   color: white;
 }
+
+/* ===== 移动端适配 ===== */
+/* 页面容器：减少内边距 */
+.operation-logs-page {
+  padding: 1.5rem 1rem 3rem;
+}
+
+/* 筛选栏：各筛选项在小屏等宽换行 */
+@media (max-width: 768px) {
+  .filter-bar {
+    gap: 0.75rem;
+    padding: 0.85rem;
+  }
+  .filter-group {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+  .filter-group select,
+  .filter-group input,
+  .page-size-select,
+  .reset-btn {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .reset-btn {
+    align-self: stretch;
+  }
+  .batch-actions {
+    flex-wrap: wrap;
+  }
+
+  /* 关键修复：表格容器由裁切改为横向滚动，避免右侧列在手机上永久不可见 */
+  .logs-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+  .logs-table table {
+    min-width: 760px;
+  }
+  .desc-col {
+    max-width: 260px;
+  }
+  /* 操作列删除按钮保证触摸面积 */
+  .delete-single-btn,
+  .pagination-container button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .pagination-container {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  /* 确认弹窗：增加底部安全区，宽度自适应 */
+  .modal-overlay {
+    padding: 1rem;
+  }
+  .confirm-modal {
+    width: 100%;
+    max-width: 400px;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .operation-logs-page {
+    padding: 1rem 0.6rem 2.5rem;
+  }
+  .filter-group {
+    flex-basis: 100%;
+  }
+  .action-tag {
+    font-size: 0.78rem;
+  }
+}
 </style>

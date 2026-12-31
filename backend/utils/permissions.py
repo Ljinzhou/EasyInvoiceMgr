@@ -85,15 +85,14 @@ def ensure_event_membership(event_id: int, user_id: int) -> bool:
         if existing:
             return True  # 已在名单中
 
-        # 自动添加为赛事成员
+        # 自动添加或复活赛事成员（软删除行原地复活，避免 UNIQUE 约束冲突）
         role = user.user_type if user.user_type in ['teacher', 'student_admin'] else 'teacher'
-        member = EventMember(
+        EventMember.join_or_restore(
             event_id=event_id,
             user_id=user_id,
             role_in_event=role,
             join_source='privileged_auto'
         )
-        db.session.add(member)
         logger.info(f'自动添加赛事成员: event_id={event_id}, user_id={user_id}, role={role}')
         return True
     except Exception as e:

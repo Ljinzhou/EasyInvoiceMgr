@@ -392,3 +392,118 @@ def test_update_event_can_switch_join_review_mode(env):
 
             detail = json.loads(detail)
         assert 'join_review_mode' in (detail or {}).get('changes', {})
+
+
+def test_rejoin_after_removal_does_not_hit_unique_constraint_auto(env):
+    """回归：自动审核下，用户加入→被移除→再次加入应成功复活软删除行。
+
+    移除是软删除（is_deleted=True），但 (event_id, user_id) 唯一约束不含
+    is_deleted。旧实现只查 is_deleted=False 后 INSERT，会触发
+    UNIQUE constraint failed；此处验证再次申请能以 201 成功且成员被复活。
+    """
+    application, client, ids, auth = env
+    event_id = ids['auto_event']
+
+    # 第一次加入（自动审核当场通过）
+    first = client.post(f'/api/events/{event_id}/join-requests', headers=auth('student'))
+    assert first.status_code == 201, first.get_json()
+
+    with application.app_context():
+        from models import EventMember
+
+        member = EventMember.query.filter_by(
+            event_id=event_id, user_id=ids['student'], is_deleted=False
+        ).first()
+        assert member is not None
+        removed_id = member.id
+
+    # 管理员/负责人移除该成员（软删除）
+    removed = client.delete(
+        f'/api/events/{event_id}/members/{ids["student"]}', headers=auth('leader')
+    )
+    assert removed.status_code == 200, removed.get_json()
+
+    with application.app_context():
+        from models import EventMember
+
+        soft = EventMember.query.filter_by(event_id=event_id, user_id=ids['student']).first()
+        assert soft is not None and soft.is_deleted is True
+
+    # 再次申请加入：不应再报 UNIQUE 冲突
+    again = client.post(f'/api/events/{event_id}/join-requests', headers=auth('student'))
+    assert again.status_code == 201, again.get_json()
+    assert again.get_json()['data']['is_member'] is True
+
+    with application.app_context():
+        from models import EventMember
+
+        rows = EventMember.query.filter_by(
+            event_id=event_id, user_id=ids['student'], is_deleted=False
+        ).all()
+        assert len(rows) == 1, '复活后应只有一条有效成员记录'
+        assert rows[0].id == removed_id, '应复用原软删除行而非新建'
+        assert rows[0].join_source == 'auto_review'
+
+
+def test_rejoin_after_removal_manual_approval_restores_member(env):
+    """回归：人工审核下，被移除的成员再次申请并被通过后也应成功复活。"""
+    application, client, ids, auth = env
+    event_id = ids['manual_event']
+
+    apply1 = client.post(f'/api/events/{event_id}/join-requests', headers=auth('student'))
+    rid = apply1.get_json()['data']['request']['request_id']
+    client.post(f'/api/events/{event_id}/join-requests/{rid}/review',
+                headers=auth('leader'), json={'action': 'approve'})
+
+    with application.app_context():
+        from models import EventMember
+
+        before = EventMember.query.filter_by(
+            event_id=event_id, user_id=ids['student'], is_deleted=False
+        ).first()
+        assert before is not None
+        removed_id = before.id
+
+    client.delete(f'/api/events/{event_id}/members/{ids["student"]}', headers=auth('leader'))
+
+    # 再次申请 + 审核通过
+    apply2 = client.post(f'/api/events/{event_id}/join-requests', headers=auth('student'))
+    assert apply2.status_code == 201, apply2.get_json()
+    rid2 = apply2.get_json()['data']['request']['request_id']
+    approved = client.post(f'/api/events/{event_id}/join-requests/{rid2}/review',
+                           headers=auth('leader'), json={'action': 'approve'})
+    assert approved.status_code == 200, approved.get_json()
+
+    with application.app_context():
+        from models import EventMember
+
+        rows = EventMember.query.filter_by(
+            event_id=event_id, user_id=ids['student'], is_deleted=False
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].id == removed_id
+        assert rows[0].joined_by == ids['leader']
+        assert rows[0].join_source == 'manual_review'
+
+
+def test_join_or_restore_is_idempotent_for_active_member(env):
+    """已有效成员重复加入不应新增行，也不应覆盖已有角色/来源。"""
+    application, client, ids, auth = env
+    event_id = ids['manual_event']
+
+    # leader 已是成员
+    with application.app_context():
+        from models import EventMember, db
+
+        member = EventMember.query.filter_by(
+            event_id=event_id, user_id=ids['leader'], is_deleted=False
+        ).first()
+        assert member is not None
+        original_role = member.role_in_event
+
+        again, created = EventMember.join_or_restore(
+            event_id, ids['leader'], 'student', joined_by=ids['admin'], join_source='direct_add'
+        )
+        db.session.commit()
+        assert created is False
+        assert again.role_in_event == original_role

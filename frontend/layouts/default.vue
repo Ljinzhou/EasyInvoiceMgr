@@ -345,10 +345,30 @@ onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
+// 移动端抽屉打开时锁定背景滚动，避免滑动穿透到下层页面
+watch(mobileMenuOpen, (open) => {
+  if (typeof document !== 'undefined') {
+    document.body.style.overflow = open ? 'hidden' : ''
+  }
+})
+
+// 按 ESC 关闭移动端抽屉
+const handleEscapeKey = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && mobileMenuOpen.value) {
+    mobileMenuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('keydown', handleEscapeKey)
+})
+
 onBeforeUnmount(() => {
   if (pendingJoinTimer) clearInterval(pendingJoinTimer)
   pendingJoinTimer = null
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  document.removeEventListener('keydown', handleEscapeKey)
+  document.body.style.overflow = ''
 })
 
 const toggleMobileMenu = () => {
