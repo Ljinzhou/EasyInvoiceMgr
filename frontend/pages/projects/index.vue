@@ -4,312 +4,19 @@
       <button @click="goToCreate" class="create-button">创建比赛</button>
     </PageHeader>
 
-    <!-- 已加入的比赛 -->
-    <div v-if="joinedEvents.length > 0" class="projects-section">
-      <h2 class="section-label joined-label">✅ 已加入的比赛 ({{ joinedEvents.length }})</h2>
+    <section v-for="group in groups" :key="group.label" class="projects-section" :class="{ 'finished-section': group.finished }">
+      <h2 class="section-label" :class="group.style">{{ group.label }} ({{ group.items.length }})</h2>
       <div class="projects-list">
-      <div v-for="event in joinedEvents" :key="event.event_id" class="project-card">
-        <div class="project-header">
-          <div class="project-title-section">
-            <h3 class="project-title">{{ event.event_name }}</h3>
-            <span class="project-status" :class="event.status">
-              {{ event.status === 'ongoing' ? '进行中' : (event.status === 'finished' ? '已结束' : '已归档') }}
-            </span>
-          </div>
-          <div class="action-buttons">
-            <button @click="goToInvoiceManage(event)" class="action-btn invoice-btn">📄 购买记录</button>
-            <button @click="toggleEventStatus(event)" class="action-btn end-btn" :class="{ 'restart-btn': event.status === 'finished' }">{{ event.status === 'ongoing' ? '⏹ 结束' : '▶ 重新开启' }}</button>
-            <button @click="viewMembers(event)" class="action-btn view-btn">
-              📋 人员管理
-              <span v-if="pendingJoinCount(event) > 0" class="pending-dot">{{ pendingJoinCount(event) }}</span>
-            </button>
-            <button v-if="canEditEvent(event)" @click="editEvent(event)" class="edit-button">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-              编辑
-            </button>
-            <button v-if="canEditEvent(event)" @click="confirmDelete(event)" class="delete-button">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-              删除
-            </button>
-          </div>
-        </div>
-
-        <div class="project-body">
-          <!-- 预算信息面板 -->
-          <div class="budget-overview">
-            <div class="budget-item total">
-              <span class="b-label">总预算</span>
-              <span class="b-value">¥ {{ formatMoney(event.total_budget) }}</span>
-            </div>
-            <div class="budget-item spent">
-              <span class="b-label">已用金额</span>
-              <span class="b-value">¥ {{ formatMoney(event.spent_amount) }}</span>
-              <div class="mini-progress">
-                <div class="mini-fill spent-fill" :style="{ width: getBudgetUsagePercent(event) + '%' }"></div>
-              </div>
-            </div>
-            <div class="budget-item invoice">
-              <span class="b-label">发票总额</span>
-              <span class="b-value">¥ {{ formatMoney(event.invoice_total_amount) }}</span>
-            </div>
-            <div class="budget-item reimbursed">
-              <span class="b-label">已报销</span>
-              <span class="b-value">¥ {{ formatMoney(event.reimbursed_amount) }}</span>
-            </div>
-            <div class="budget-item remaining" :class="{ 'low': getRemainingPercent(event) < 20 }">
-              <span class="b-label">剩余预算</span>
-              <span class="b-value">¥ {{ formatMoney(getRemainingBudget(event)) }}</span>
-              <div class="mini-progress">
-                <div class="mini-fill" :style="{ width: getRemainingPercent(event) + '%' }"></div>
-              </div>
-            </div>
-            <div class="budget-item count">
-              <span class="b-label">记录数</span>
-              <span class="b-value">{{ event.voucher_count || 0 }} 条</span>
-            </div>
-          </div>
-
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="info-label">开始时间</span>
-              <span class="info-value">{{ formatDateTime(event.event_start_time) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">结束时间</span>
-              <span class="info-value">{{ formatDateTime(event.event_end_time) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">上传开始</span>
-              <span class="info-value">{{ formatDateTime(event.upload_start_time) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">上传结束</span>
-              <span class="info-value">{{ formatDateTime(event.upload_end_time) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">总预算</span>
-              <span class="info-value budget">¥{{ formatMoney(event.total_budget) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">已用金额</span>
-              <span class="info-value spent">¥{{ formatMoney(event.spent_amount) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">已报销</span>
-              <span class="info-value">¥{{ formatMoney(event.reimbursed_amount) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">剩余预算</span>
-              <span class="info-value remaining">¥{{ formatMoney(event.remaining_budget) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">记录数量</span>
-              <span class="info-value">{{ event.voucher_count || 0 }} 条</span>
-            </div>
-          </div>
-          <div class="description-section" v-if="event.description">
-            <span class="info-label">描述</span>
-            <p class="description-text">{{ event.description }}</p>
-          </div>
-        </div>
+        <ProjectCard
+          v-for="event in group.items" :key="event.event_id" :event="event"
+          :joined="group.joined" :editable="canEditEvent(event)"
+          :pending-count="pendingJoinCount(event)" :joining="joiningEventId === event.event_id"
+          :allow-join="!!currentUser && (joiningEventId === null || joiningEventId === event.event_id)"
+          @open="goToInvoiceManage(event)" @toggle="toggleEventStatus(event)" @members="viewMembers(event)"
+          @edit="editEvent(event)" @remove="confirmDelete(event)" @join="requestJoin(event)"
+        />
       </div>
-
-      </div>
-    </div>
-
-    <!-- 未加入的比赛 -->
-    <div v-if="notJoinedEvents.length > 0" class="projects-section">
-      <h2 class="section-label not-joined-label">🔒 未加入的比赛 ({{ notJoinedEvents.length }})</h2>
-      <div class="projects-list">
-      <div v-for="event in notJoinedEvents" :key="event.event_id" class="project-card not-joined-project">
-        <div class="project-header not-joined-project-header">
-          <div class="project-title-section">
-            <h3 class="project-title">{{ event.event_name }}</h3>
-            <span class="project-status" :class="event.status">
-              {{ event.status === 'ongoing' ? '进行中' : (event.status === 'finished' ? '已结束' : '已归档') }}
-            </span>
-            <span class="not-member-badge">您未加入该比赛</span>
-            <span class="join-mode-hint">{{ joinReviewModeText(event) }}</span>
-          </div>
-          <div class="action-buttons">
-            <button @click="$router.push(`/purchases/${event.event_id}`)" class="action-btn preview-btn">👁 预览</button>
-            <button
-              v-if="canRequestJoin(event)"
-              @click="requestJoin(event)"
-              class="action-btn join-request-btn"
-              :disabled="joiningEventId === event.event_id"
-            >
-              {{ joiningEventId === event.event_id ? '提交中…' : '✋ 请求加入' }}
-            </button>
-            <button
-              v-else-if="event.join_request_status === 'pending'"
-              class="action-btn join-pending-btn"
-              disabled
-            >
-              ⏳ 审核中
-            </button>
-            <button
-              v-else-if="event.join_request_status === 'rejected'"
-              @click="requestJoin(event)"
-              class="action-btn join-request-btn"
-              :disabled="joiningEventId === event.event_id"
-            >
-              再次申请加入
-            </button>
-          </div>
-        </div>
-
-        <div class="project-body">
-          <div class="budget-overview">
-            <div class="budget-item total">
-              <span class="b-label">总预算</span>
-              <span class="b-value">¥ {{ formatMoney(event.total_budget) }}</span>
-            </div>
-            <div class="budget-item spent">
-              <span class="b-label">已用金额</span>
-              <span class="b-value">¥ {{ formatMoney(event.spent_amount) }}</span>
-            </div>
-            <div class="budget-item remaining">
-              <span class="b-label">剩余预算</span>
-              <span class="b-value">¥ {{ formatMoney(getRemainingBudget(event)) }}</span>
-            </div>
-            <div class="budget-item count">
-              <span class="b-label">记录数</span>
-              <span class="b-value">{{ event.voucher_count || 0 }} 条</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      </div>
-    </div>
-
-    <!-- 已结束的比赛（已加入） -->
-    <div v-if="joinedFinishedEvents.length > 0" class="projects-section finished-section">
-      <h2 class="section-label finished-label">🏁 已结束的比赛 ({{ joinedFinishedEvents.length }})</h2>
-      <div class="projects-list">
-      <div v-for="event in joinedFinishedEvents" :key="event.event_id" class="project-card finished-project">
-        <div class="project-header finished-project-header">
-          <div class="project-title-section">
-            <h3 class="project-title">{{ event.event_name }}</h3>
-            <span class="project-status finished">
-              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              已结束
-            </span>
-          </div>
-          <div class="action-buttons">
-            <button @click="goToInvoiceManage(event)" class="action-btn invoice-btn">📄 购买记录</button>
-            <button @click="toggleEventStatus(event)" class="action-btn restart-btn">▶ 重新开启</button>
-            <button @click="viewMembers(event)" class="action-btn view-btn">
-              📋 人员管理
-              <span v-if="pendingJoinCount(event) > 0" class="pending-dot">{{ pendingJoinCount(event) }}</span>
-            </button>
-            <button v-if="canEditEvent(event)" @click="editEvent(event)" class="edit-button">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-              编辑
-            </button>
-            <button v-if="canEditEvent(event)" @click="confirmDelete(event)" class="delete-button">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-              删除
-            </button>
-          </div>
-        </div>
-
-        <div class="project-body">
-          <div class="budget-overview">
-            <div class="budget-item total">
-              <span class="b-label">总预算</span>
-              <span class="b-value">¥ {{ formatMoney(event.total_budget) }}</span>
-            </div>
-            <div class="budget-item spent">
-              <span class="b-label">已用金额</span>
-              <span class="b-value">¥ {{ formatMoney(event.spent_amount) }}</span>
-              <div class="mini-progress">
-                <div class="mini-fill spent-fill" :style="{ width: getBudgetUsagePercent(event) + '%' }"></div>
-              </div>
-            </div>
-            <div class="budget-item invoice">
-              <span class="b-label">发票总额</span>
-              <span class="b-value">¥ {{ formatMoney(event.invoice_total_amount) }}</span>
-            </div>
-            <div class="budget-item reimbursed">
-              <span class="b-label">已报销</span>
-              <span class="b-value">¥ {{ formatMoney(event.reimbursed_amount) }}</span>
-            </div>
-            <div class="budget-item remaining">
-              <span class="b-label">剩余预算</span>
-              <span class="b-value">¥ {{ formatMoney(getRemainingBudget(event)) }}</span>
-            </div>
-            <div class="budget-item count">
-              <span class="b-label">记录数</span>
-              <span class="b-value">{{ event.voucher_count || 0 }} 条</span>
-            </div>
-          </div>
-
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="info-label">开始时间</span>
-              <span class="info-value">{{ formatDateTime(event.event_start_time) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">结束时间</span>
-              <span class="info-value">{{ formatDateTime(event.event_end_time) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">总预算</span>
-              <span class="info-value budget">¥{{ formatMoney(event.total_budget) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">已用金额</span>
-              <span class="info-value spent">¥{{ formatMoney(event.spent_amount) }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      </div>
-    </div>
-
-    <!-- 已结束的比赛（未加入） -->
-    <div v-if="notJoinedFinishedEvents.length > 0" class="projects-section finished-section">
-      <h2 class="section-label finished-not-joined-label">🏁 已结束的比赛 - 未加入 ({{ notJoinedFinishedEvents.length }})</h2>
-      <div class="projects-list">
-      <div v-for="event in notJoinedFinishedEvents" :key="event.event_id" class="project-card finished-project not-joined-project">
-        <div class="project-header finished-project-header not-joined-project-header">
-          <div class="project-title-section">
-            <h3 class="project-title">{{ event.event_name }}</h3>
-            <span class="project-status finished">
-              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              已结束
-            </span>
-            <span class="not-member-badge">您未加入该比赛</span>
-          </div>
-          <div class="action-buttons">
-            <button @click="$router.push(`/purchases/${event.event_id}`)" class="action-btn preview-btn">👁 预览</button>
-          </div>
-        </div>
-
-        <div class="project-body">
-          <div class="budget-overview">
-            <div class="budget-item total">
-              <span class="b-label">总预算</span>
-              <span class="b-value">¥ {{ formatMoney(event.total_budget) }}</span>
-            </div>
-            <div class="budget-item spent">
-              <span class="b-label">已用金额</span>
-              <span class="b-value">¥ {{ formatMoney(event.spent_amount) }}</span>
-            </div>
-            <div class="budget-item remaining">
-              <span class="b-label">剩余预算</span>
-              <span class="b-value">¥ {{ formatMoney(getRemainingBudget(event)) }}</span>
-            </div>
-            <div class="budget-item count">
-              <span class="b-label">记录数</span>
-              <span class="b-value">{{ event.voucher_count || 0 }} 条</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      </div>
-    </div>
+    </section>
 
     <div v-if="events.length === 0" class="empty-state">
         <div class="empty-icon">📭</div>
@@ -422,22 +129,7 @@
             <!-- 区块：加入审核方式 -->
             <div class="form-section">
               <h3 class="form-section__title">加入审核方式</h3>
-              <div class="review-mode-group">
-                <label class="review-mode-option" :class="{ active: editForm.join_review_mode === 'manual' }">
-                  <input type="radio" value="manual" v-model="editForm.join_review_mode" />
-                  <span class="review-mode-body">
-                    <span class="review-mode-title">人工审核加入</span>
-                    <span class="review-mode-desc">用户提交申请后，由比赛负责人、指导老师或管理员审核</span>
-                  </span>
-                </label>
-                <label class="review-mode-option" :class="{ active: editForm.join_review_mode === 'auto' }">
-                  <input type="radio" value="auto" v-model="editForm.join_review_mode" />
-                  <span class="review-mode-body">
-                    <span class="review-mode-title">自动审核加入</span>
-                    <span class="review-mode-desc">用户提交申请后立即加入比赛，审核人记为管理员</span>
-                  </span>
-                </label>
-              </div>
+              <JoinReviewMode v-model="editForm.join_review_mode" />
               <p
                 v-if="editForm.join_review_mode === 'auto' && editingPendingCount > 0"
                 class="review-mode-warning"
@@ -534,6 +226,8 @@
 </template>
 
 <script setup>
+import ProjectCard from '~/components/project/ProjectCard.vue'
+import JoinReviewMode from '~/components/project/JoinReviewMode.vue'
 import PageHeader from '~/components/common/PageHeader.vue'
 import { computed, ref, onMounted } from 'vue'
 import { useEventStore } from '~/stores/eventStore'
@@ -601,10 +295,16 @@ onMounted(async () => {
   syncFromStore()
 })
 
-const joinedEvents = computed(() => events.value.filter(e => isEventMember(e) && e.status === 'ongoing'))
-const notJoinedEvents = computed(() => events.value.filter(e => !isEventMember(e) && e.status === 'ongoing'))
-const joinedFinishedEvents = computed(() => events.value.filter(e => isEventMember(e) && e.status === 'finished'))
-const notJoinedFinishedEvents = computed(() => events.value.filter(e => !isEventMember(e) && e.status === 'finished'))
+const groups = computed(() => [
+  { joined: true, finished: false, label: '✅ 已加入的比赛', style: 'joined-label' },
+  { joined: false, finished: false, label: '🔒 未加入的比赛', style: 'not-joined-label' },
+  { joined: true, finished: true, label: '🏁 已结束的比赛', style: 'finished-label' },
+  { joined: false, finished: true, label: '🏁 已结束的比赛 - 未加入', style: 'finished-not-joined-label' }
+].map(group => ({
+  ...group,
+  items: events.value.filter(event => Boolean(isEventMember(event)) === group.joined
+    && event.status === (group.finished ? 'finished' : 'ongoing'))
+})).filter(group => group.items.length))
 
 const canEditEvent = (event) => {
   if (!currentUser.value) return false
@@ -629,17 +329,6 @@ const isEventMember = (event) => {
 // 加入申请：提交中状态，避免重复点击
 const joiningEventId = ref(null)
 
-/**
- * 未加入的进行中比赛才能申请加入；
- * 已经提交过 pending 申请的不再提供按钮（显示「审核中」）。
- */
-const canRequestJoin = (event) => {
-  if (!currentUser.value) return false
-  if (event.status !== 'ongoing') return false
-  if (isEventMember(event)) return false
-  return event.join_request_status !== 'pending'
-}
-
 const requestJoin = async (event) => {
   if (joiningEventId.value) return
   joiningEventId.value = event.event_id
@@ -662,8 +351,6 @@ const requestJoin = async (event) => {
     joiningEventId.value = null
   }
 }
-
-const joinReviewModeText = (event) => (event.join_review_mode === 'auto' ? '自动审核加入' : '人工审核加入')
 
 // 保持本地比赛数据与 store 同步（响应式绑定）
 const syncFromStore = () => {
@@ -746,11 +433,6 @@ const syncEditUploadTimes = () => {
   editForm.value.upload_end_time = editForm.value.event_end_time
 }
 
-const formatDateTime = (dateStr) => {
-  if (!dateStr) return '未设置'
-  return new Date(dateStr).toLocaleString('zh-CN')
-}
-
 const confirmDelete = (event) => {
   deletingEvent.value = event
   confirmName.value = ''
@@ -802,29 +484,6 @@ const viewMembers = (event) => {
 const getUserTypeText = (type) => {
   const map = { admin: '管理员', teacher: '老师', student_admin: '学生管理员', student: '学生' }
   return map[type] || type
-}
-
-const formatMoney = (value) => {
-  if (!value && value !== 0) return '0.00'
-  return Number(value).toFixed(2)
-}
-
-const getRemainingBudget = (event) => {
-  if (!event) return 0
-  return Number(event.total_budget || 0) - Number(event.spent_amount || 0)
-}
-
-const getRemainingPercent = (event) => {
-  const total = Number(event.total_budget || 0)
-  if (total === 0) return 100
-  return Math.max(0, Math.min(100, (getRemainingBudget(event) / total) * 100))
-}
-
-const getBudgetUsagePercent = (event) => {
-  const budget = Number(event.total_budget || 0)
-  const spent = Number(event.spent_amount || 0)
-  if (budget <= 0) return 0
-  return Math.min(100, (spent / budget) * 100)
 }
 
 const deleteEvent = async () => {
@@ -886,174 +545,6 @@ const deleteEvent = async () => {
   gap: 1.5rem;
 }
 
-.project-card {
-  background: white;
-  border-radius: 10px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-  overflow: hidden;
-}
-
-.project-header {
-  padding: 1.5rem;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.project-title-section {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-.project-title {
-  margin: 0;
-  font-size: 1.3rem;
-  font-weight: 600;
-}
-
-.project-status {
-  padding: 0.3rem 0.8rem;
-  border-radius: 12px;
-  font-size: 0.85rem;
-  font-weight: 500;
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.project-status.ongoing {
-  background: #27ae60;
-}
-
-.project-status.finished {
-  background: #95a5a6;
-}
-
-.project-status.archived {
-  background: #7f8c8d;
-}
-
-.not-member-badge {
-  padding: 0.2rem 0.6rem;
-  background: #fef2f2;
-  color: #dc2626;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.preview-btn {
-  background: rgba(255,255,255,0.15) !important;
-  border: 1px solid rgba(255,255,255,0.25) !important;
-  color: white !important;
-}
-
-/* 加入申请 */
-.join-mode-hint {
-  padding: 0.2rem 0.6rem;
-  background: rgba(255,255,255,0.18);
-  color: #fff;
-  border: 1px solid rgba(255,255,255,0.3);
-  border-radius: 6px;
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-.join-request-btn {
-  background: #2563eb !important;
-  border: 1px solid #1d4ed8 !important;
-  color: #fff !important;
-  font-weight: 600;
-}
-.join-request-btn:hover:not(:disabled) {
-  background: #1d4ed8 !important;
-}
-.join-request-btn:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-.join-pending-btn {
-  background: rgba(255,255,255,0.18) !important;
-  border: 1px solid rgba(255,255,255,0.3) !important;
-  color: #fff !important;
-  cursor: default;
-}
-
-/* 待审核加入申请红点（挂在「人员管理」按钮上） */
-.pending-dot {
-  display: inline-block;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  margin-left: 0.35rem;
-  border-radius: 8px;
-  background: #ef4444;
-  color: #fff;
-  font-size: 0.68rem;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-  vertical-align: 1px;
-}
-
-/* 编辑弹窗：加入审核方式单选组 */
-.review-mode-group {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-
-.review-mode-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.75rem 0.9rem;
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  background: #fff;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
-}
-
-.review-mode-option:hover {
-  border-color: #a5b4fc;
-}
-
-.review-mode-option.active {
-  border-color: #667eea;
-  background: #f5f6ff;
-  box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.12);
-}
-
-.review-mode-option input[type='radio'] {
-  margin-top: 0.15rem;
-  padding: 0;
-  width: 1rem;
-  height: 1rem;
-  flex: none;
-  accent-color: #667eea;
-}
-
-.review-mode-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.review-mode-title {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: #333;
-}
-
-.review-mode-desc {
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: #888;
-  font-weight: 400;
-}
-
 .review-mode-warning {
   margin: 0.6rem 0 0;
   padding: 0.5rem 0.7rem;
@@ -1084,131 +575,6 @@ const deleteEvent = async () => {
 .section-label.not-joined-label { color: #94a3b8; border-bottom-color: #e2e8f0; }
 .section-label.finished-label { color: #6b7280; border-bottom-color: #d1d5db; display: flex; align-items: center; gap: 8px; }
 .section-label.finished-not-joined-label { color: #9ca3af; border-bottom-color: #e5e7eb; }
-
-/* 未加入的比赛卡片 */
-.project-card.not-joined-project { opacity: 0.7; }
-.project-card.not-joined-project:hover { opacity: 0.85; }
-.not-joined-project-header { background: linear-gradient(135deg, #94a3b8 0%, #64748b 100%) !important; }
-
-/* 已结束的比赛卡片 */
-.project-card.finished-project {
-  opacity: 0.85;
-  border: 1px solid #e5e7eb;
-}
-.project-card.finished-project:hover {
-  opacity: 1;
-  border-color: #d1d5db;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-}
-.finished-project-header {
-  background: linear-gradient(135deg, #9ca3af 0%, #6b7280 100%) !important;
-}
-.project-status.finished {
-  background: #6b7280;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.edit-button {
-  padding: 0.45rem 0.9rem;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: white;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  font-weight: 500;
-  backdrop-filter: blur(4px);
-}
-
-.edit-button:hover {
-  background: rgba(255, 255, 255, 0.28);
-  border-color: rgba(255, 255, 255, 0.4);
-  transform: translateY(-1px);
-}
-
-.action-buttons {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.delete-button {
-  padding: 0.45rem 0.9rem;
-  background: rgba(220, 53, 69, 0.75);
-  border: 1px solid rgba(220, 53, 69, 0.85);
-  color: white;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.delete-button:hover {
-  background: rgba(220, 53, 69, 1);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(220, 53, 69, 0.35);
-}
-
-.project-body {
-  padding: 1.5rem;
-}
-
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1rem;
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.info-label {
-  font-size: 0.85rem;
-  color: #7f8c8d;
-}
-
-.info-value {
-  font-size: 0.95rem;
-  color: #2c3e50;
-  font-weight: 500;
-}
-
-.info-value.budget {
-  color: #27ae60;
-}
-
-.info-value.spent {
-  color: #e74c3c;
-}
-
-.info-value.remaining {
-  color: #3498db;
-}
-
-.description-section {
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid #ecf0f1;
-}
-
-.description-text {
-  margin: 0.5rem 0 0 0;
-  color: #2c3e50;
-  line-height: 1.6;
-}
 
 .empty-state {
   text-align: center;
@@ -1983,42 +1349,6 @@ const deleteEvent = async () => {
     grid-template-columns: 1fr;
   }
 
-  .info-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .project-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1rem;
-  }
-
-  .project-title-section {
-    flex-wrap: wrap;
-  }
-
-  .action-buttons {
-    flex-wrap: wrap;
-    width: 100%;
-  }
-
-  .action-btn {
-    flex: 1;
-    min-width: calc(50% - 0.5rem);
-    min-height: 40px;
-    justify-content: center;
-    font-size: 13px;
-    padding: 0.5rem 0.6rem;
-  }
-
-  .edit-button, .delete-button {
-    min-height: 40px;
-    padding: 0.45rem 0.9rem;
-  }
-
-  .budget-overview {
-    grid-template-columns: repeat(2, 1fr);
-  }
 
 
   .create-button {
@@ -2056,15 +1386,6 @@ const deleteEvent = async () => {
 }
 
 @media (max-width: 480px) {
-  .project-title { font-size: 1.1rem; }
-  .project-status { font-size: 0.75rem; padding: 0.2rem 0.6rem; }
-  .info-grid { grid-template-columns: 1fr; }
-  .budget-overview { grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px; }
-  .budget-item { padding: 8px 6px; }
-  .b-value { font-size: 14px; }
-  .action-btn { min-width: 100%; }
-  .not-member-badge { font-size: 0.7rem; padding: 0.15rem 0.45rem; }
-  .project-title-section { flex-wrap: wrap; gap: 6px; }
 
   .edit-modal__body { padding: 1rem; }
   .edit-modal__header { padding: 1rem; }
@@ -2078,92 +1399,6 @@ const deleteEvent = async () => {
   .member-modal__body { padding: 1rem; }
   .member-modal__footer { flex-direction: column; }
   .member-modal__btn { width: 100%; justify-content: center; min-height: 44px; }
-  /* 审核方式两个选项在窄屏改为纵向堆叠 */
-  .review-mode-group { grid-template-columns: 1fr; }
-}
-
-/* 操作按钮样式 */
-.action-btn {
-  padding: 0.4rem 0.8rem;
-  font-size: 12px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  color: white;
-}
-
-.invoice-btn { background: #3498db; }
-.invoice-btn:hover { background: #2980b9; }
-
-.end-btn { background: #e67e22; }
-.end-btn:hover { background: #d35400; }
-.restart-btn { background: #3498db; }
-.restart-btn:hover { background: #2980b9; }
-
-.view-btn { background: #1abc9c; }
-.view-btn:hover { background: #16a085; }
-
-/* 预算概览面板 */
-.budget-overview {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
-  margin-bottom: 1.2rem;
-  padding: 14px;
-  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-  border-radius: 10px;
-  border: 1px solid #dee2e6;
-}
-
-.budget-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 10px 8px;
-  background: white;
-  border-radius: 6px;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.04);
-}
-
-.b-label {
-  font-size: 11px;
-  color: #7f8c8d;
-  margin-bottom: 4px;
-}
-
-.b-value {
-  font-size: 16px;
-  font-weight: 700;
-  color: #2c3e50;
-}
-
-.budget-item.total .b-value { color: #3498db; }
-.budget-item.spent .b-value { color: #e74c3c; }
-.budget-item.invoice .b-value { color: #f39c12; }
-.budget-item.reimbursed .b-value { color: #27ae60; }
-.budget-item.remaining .b-value { color: #9b59b6; }
-.budget-item.remaining.low .b-value { color: #e74c3c; }
-.budget-item.count .b-value { color: #1abc9c; }
-
-.mini-progress {
-  width: 100%;
-  height: 3px;
-  background: #ecf0f1;
-  border-radius: 2px;
-  margin-top: 5px;
-  overflow: hidden;
-}
-
-.mini-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #9b59b6, #8e44ad);
-  border-radius: 2px;
-  transition: width 0.4s ease;
-}
-
-.mini-fill.spent-fill {
-  background: linear-gradient(90deg, #e74c3c, #f39c12);
 }
 
 /* 复选框组样式 */
