@@ -31,33 +31,13 @@
 
     <div v-if="loadError" role="alert" class="not-member-notice">
       <span>{{ loadError }}</span>
-      <button class="page-btn" @click="loadRecords">重试</button>
+      <button class="page-btn" @click="loadRecords()">重试</button>
     </div>
     <p v-else-if="loadingRecords" role="status">正在加载账目…</p>
 
     <!-- 统计面板 -->
-    <div v-if="stats && !loadError && !loadingRecords" class="stats-panel">
-      <div class="stat-card total">
-        <span class="stat-label">总支出</span>
-        <span class="stat-value">¥ {{ formatMoney(stats.total_amount) }}</span>
-      </div>
-      <div class="stat-card invoice">
-        <span class="stat-label">发票总额</span>
-        <span class="stat-value">¥ {{ formatMoney(stats.invoice_total) }}</span>
-      </div>
-      <div class="stat-card pending">
-        <span class="stat-label">待报销</span>
-        <span class="stat-value">¥ {{ formatMoney(stats.pending_reimburse) }}</span>
-      </div>
-      <div class="stat-card remaining">
-        <span class="stat-label">项目余额（预算减支出）</span>
-        <span class="stat-value">¥ {{ formatMoney(stats.remaining_budget) }}</span>
-      </div>
-      <div class="stat-card count">
-        <span class="stat-label">记录数</span>
-        <span class="stat-value">{{ stats.total_count }}</span>
-      </div>
-    </div>
+    <PurchaseStats v-if="stats && !loadError && !loadingRecords"
+      :stats="stats" :filtered="isFiltered || showPersonalOnly" />
 
     <!-- 过滤面板 -->
     <div class="filter-panel">
@@ -137,7 +117,7 @@
           <span class="toggle-track"><span class="toggle-thumb"></span></span>
           <span class="toggle-label">仅看个人记录</span>
         </label>
-        <span v-if="!loadError && !loadingRecords" class="record-count">本页筛选后 {{ filteredRecords.length }} 条记录</span>
+        <span v-if="!loadError && !loadingRecords" class="record-count">共 {{ pagination.total }} 条记录</span>
       </div>
     </div>
 
@@ -149,7 +129,7 @@
             <th class="checkbox-col"><input type="checkbox" v-model="selectAll" /></th>
             <th>物品名称</th>
             <th>平台</th>
-            <th class="amount-header">金额 <span v-if="filteredAmountTotal !== null" class="amount-total">(￥{{ formatMoney(filteredAmountTotal) }}元)</span></th>
+            <th class="amount-header">金额 <span v-if="stats" class="amount-total">(合计 ¥{{ formatMoney(stats.total_amount) }})</span></th>
             <th>购物日期</th>
             <th>上传人</th>
             <th>发票状态</th>
@@ -158,7 +138,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="record in filteredRecords" :key="record.display_id" :class="{ 'has-invoice': record.has_invoice, 'is-invoice-record': record.record_type === 'invoice', 'highlight-record': highlightRecordId && (record.record_id === highlightRecordId || record.display_id === highlightRecordId) }">
+          <tr v-for="record in records" :key="record.display_id" :class="{ 'has-invoice': record.has_invoice, 'is-invoice-record': record.record_type === 'invoice', 'highlight-record': record.display_id === highlightRecordId }">
             <td class="checkbox-col">
               <input type="checkbox" :value="record.display_id" v-model="selectedRecords" :disabled="record.is_reimbursed" />
             </td>
@@ -191,7 +171,7 @@
               </div>
             </td>
           </tr>
-          <tr v-if="filteredRecords.length === 0">
+          <tr v-if="records.length === 0">
             <td :colspan="9" class="empty-row">没有符合条件的购买记录</td>
           </tr>
         </tbody>
@@ -891,6 +871,8 @@
 
 <script setup>
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import PurchaseStats from '~/components/purchase/PurchaseStats.vue'
+import { usePurchaseFilters } from '~/composables/usePurchaseFilters'
 import { useEventStore } from '~/stores/eventStore'
 
 definePageMeta({ layout: 'default' })
@@ -1389,121 +1371,10 @@ watch(() => form.value.total_amount, (newVal) => {
   }
 })
 
-// 过滤条件
-const filters = ref({
-  startDate: '',
-  endDate: '',
-  minAmount: null,
-  maxAmount: null,
-  uploader: '',
-  invoiceStatus: '',
-  reimburseStatus: ''
-})
-
-const filterCollapsed = ref(true)
-const sortBy = ref('default')
-const sortAsc = ref(false)
-const showPersonalOnly = ref(false)
-const searchQuery = ref('')
-
-// 过滤后的记录
-const filteredRecords = computed(() => {
-  let result = records.value.filter(record => {
-    // 日期过滤
-    if (filters.value.startDate) {
-      const recordDate = new Date(record.purchase_date)
-      const startDate = new Date(filters.value.startDate)
-      if (recordDate < startDate) return false
-    }
-    if (filters.value.endDate) {
-      const recordDate = new Date(record.purchase_date)
-      const endDate = new Date(filters.value.endDate)
-      endDate.setHours(23, 59, 59, 999)
-      if (recordDate > endDate) return false
-    }
-
-    // 金额过滤
-    if (filters.value.minAmount !== null && filters.value.minAmount !== '') {
-      if (parseFloat(record.amount) < filters.value.minAmount) return false
-    }
-    if (filters.value.maxAmount !== null && filters.value.maxAmount !== '') {
-      if (parseFloat(record.amount) > filters.value.maxAmount) return false
-    }
-
-    // 上传人过滤
-    if (filters.value.uploader) {
-      const uploaderName = record.uploader_name || ''
-      if (!uploaderName.toLowerCase().includes(filters.value.uploader.toLowerCase())) return false
-    }
-
-    // 发票状态过滤
-    if (filters.value.invoiceStatus) {
-      if (filters.value.invoiceStatus === 'has_invoice' && !record.has_invoice) return false
-      if (filters.value.invoiceStatus === 'no_invoice' && record.has_invoice) return false
-    }
-
-    // 报销状态过滤
-    if (filters.value.reimburseStatus) {
-      if (filters.value.reimburseStatus === 'reimbursed' && !record.is_reimbursed) return false
-      if (filters.value.reimburseStatus === 'not_reimbursed' && record.is_reimbursed) return false
-    }
-
-    // 物品名称搜索
-    if (searchQuery.value) {
-      const q = searchQuery.value.toLowerCase()
-      if (!(record.item_name || '').toLowerCase().includes(q)) return false
-    }
-
-    return true
-  })
-
-  // 排序
-  result = [...result].sort((a, b) => {
-    let cmp = 0
-    switch (sortBy.value) {
-      case 'purchase_date':
-        cmp = new Date(a.purchase_date || 0) - new Date(b.purchase_date || 0)
-        break
-      case 'item_name':
-        cmp = (a.item_name || '').localeCompare(b.item_name || '', 'zh')
-        break
-      case 'purchase_platform':
-        cmp = (a.purchase_platform || '').localeCompare(b.purchase_platform || '', 'zh')
-        break
-      case 'amount':
-        cmp = parseFloat(a.amount || 0) - parseFloat(b.amount || 0)
-        break
-      default:
-        cmp = new Date(a.created_at || 0) - new Date(b.created_at || 0)
-        break
-    }
-    return sortAsc.value ? cmp : -cmp
-  })
-
-  return result
-})
-
-// 筛选后金额总计
-const filteredAmountTotal = computed(() => {
-  return filteredRecords.value.reduce((sum, r) => sum + parseFloat(r.amount || 0), 0)
-})
-
-// 应用过滤
-const applyFilters = () => {
-}
-
-// 重置过滤
-const resetFilters = () => {
-  filters.value = {
-    startDate: '',
-    endDate: '',
-    minAmount: null,
-    maxAmount: null,
-    uploader: '',
-    invoiceStatus: '',
-    reimburseStatus: ''
-  }
-}
+const {
+  filters, filterCollapsed, sortBy, sortAsc, showPersonalOnly, searchQuery,
+  filterParams, isFiltered, applyFilters, resetFilters
+} = usePurchaseFilters()
 
 const canReimburse = computed(() => {
   return ['admin', 'teacher', 'student_admin'].includes(currentUser.value?.user_type)
@@ -1536,7 +1407,7 @@ const isAmountLocked = computed(() => {
   return form.value.has_invoice && form.value.total_amount && parseFloat(form.value.total_amount) > 0
 })
 
-const selectableIds = computed(() => filteredRecords.value.filter(r => !r.is_reimbursed).map(r => r.display_id))
+const selectableIds = computed(() => records.value.filter(r => !r.is_reimbursed).map(r => r.display_id))
 watch(selectableIds, ids => {
   selectedRecords.value = selectedRecords.value.filter(id => ids.includes(id))
 })
@@ -1552,9 +1423,13 @@ onMounted(async () => {
   currentUser.value = userStr ? JSON.parse(userStr) : null
 
   // 获取高亮记录ID（从URL参数）
-  highlightRecordId.value = route.query.highlight ? Number(route.query.highlight) : null
-
-  await loadRecords()
+  const target = String(route.query.highlight || '')
+  if (/^[IP][1-9]\d*$/.test(target)) {
+    highlightRecordId.value = target
+  } else if (/^[1-9]\d*$/.test(target) && route.query.tab !== 'vouchers') {
+    highlightRecordId.value = (route.query.tab === 'invoices' ? 'I' : 'P') + target
+  }
+  await loadRecords(highlightRecordId.value)
 })
 
 // 当高亮记录加载后，自动滚动到该记录
@@ -1569,7 +1444,7 @@ watch([records, highlightRecordId], () => {
   }
 })
 
-watch(showPersonalOnly, () => {
+watch([showPersonalOnly, filterParams], () => {
   pagination.value.page = 1
   loadRecords()
 })
@@ -1584,7 +1459,7 @@ const viewMembers = () => {
 
 const loadError = ref('')
 let latestRequest = 0
-const loadRecords = async () => {
+const loadRecords = async (highlight = undefined) => {
   const requestId = ++latestRequest
   selectedRecords.value = []
   loadingRecords.value = true
@@ -1594,6 +1469,8 @@ const loadRecords = async () => {
       page: pagination.value.page,
       page_size: pagination.value.page_size,
       include_invoices: 1,
+      ...filterParams.value,
+      highlight: highlight || undefined,
       uploader_id: showPersonalOnly.value ? currentUser.value?.user_id : undefined
     }
     const base = `/events/${eventId.value}`
@@ -1609,6 +1486,9 @@ const loadRecords = async () => {
     }
     event.value = project.data.data
     records.value = data.records
+    if (highlight && !data.records.some(row => row.display_id === highlight)) {
+      showToast('原记录已移除或已转移到其他项目', 'info')
+    }
     pagination.value = data.pagination
     stats.value = {
       total_amount: Number(data.total_amount),
@@ -3207,30 +3087,6 @@ const formatMoney = (val) => {
   font-weight: 500;
   border: 1px solid #ffc107;
 }
-
-.stats-panel {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin-bottom: 1.5rem;
-}
-
-.stat-card {
-  background: white;
-  padding: 16px;
-  border-radius: 10px;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-  border-left: 4px solid #3498db;
-  text-align: center;
-}
-.stat-card.total { border-left-color: #667eea; }
-.stat-card.invoice { border-left-color: #f39c12; }
-.stat-card.pending { border-left-color: #e74c3c; }
-.stat-card.count { border-left-color: #95a5a6; }
-.stat-card.remaining { border-left-color: #27ae60; }
-
-.stat-label { display: block; font-size: 12px; color: #7f8c8d; margin-bottom: 4px; }
-.stat-value { display: block; font-size: 20px; font-weight: 700; color: #2c3e50; }
 
 /* 非成员提示 */
 .not-member-notice {
@@ -4861,7 +4717,6 @@ const formatMoney = (val) => {
   .page-header { flex-direction: column; align-items: flex-start; }
   .toggle-group { flex-direction: column; gap: 8px; align-items: flex-start; }
   .amount-total { font-size: 10px; padding: 1px 5px; }
-  .stats-panel { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .action-buttons { flex-wrap: wrap; }
   .modal-content { width: 96%; max-height: 88vh; border-radius: 14px; }
   .modal-overlay { padding: 12px; }
@@ -4877,9 +4732,6 @@ const formatMoney = (val) => {
 
 @media (max-width: 480px) {
   .page-title { font-size: 1.5rem; }
-  .stats-panel { grid-template-columns: 1fr; gap: 8px; }
-  .stat-card { padding: 12px; }
-  .stat-value { font-size: 18px; }
   .filter-grid { gap: 0.5rem; }
   .filter-group input, .filter-group select { min-height: 44px; font-size: 16px; }
   .filter-actions .apply-btn, .filter-actions .reset-btn { min-height: 44px; flex: 1; }
@@ -4920,8 +4772,5 @@ const formatMoney = (val) => {
   .uploader-dropdown { max-height: 160px; }
   .uploader-dropdown-item { padding: .7rem; }
   .uploader-name { font-size: .82rem; }
-}
-@media (max-width: 380px) {
-  .stats-panel { grid-template-columns: 1fr; }
 }
 </style>

@@ -57,6 +57,7 @@
 cd frontend
 pnpm install --frozen-lockfile
 pnpm run typecheck
+pnpm test
 pnpm run build
 ```
 

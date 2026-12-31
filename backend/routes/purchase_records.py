@@ -12,7 +12,7 @@ import logging
 import os
 from utils.operation_log import LogService, log_operation
 from utils.event_stats import recalc_event_stats
-from utils.record_page import record_page
+from utils.record_page import InvalidFilter, record_page
 import uuid
 
 
@@ -581,7 +581,7 @@ def get_purchase_records(event_id):
 
         combined = request.args.get('include_invoices') == '1'
         keys, records, invoices, summary = record_page(
-            event_id, request.args.get('uploader_id', type=int), page, page_size, combined
+            event_id, request.args.get('uploader_id', type=int), page, page_size, combined, request.args
         )
         by_key = {}
         for record in records:
@@ -646,6 +646,8 @@ def get_purchase_records(event_id):
         summary['records'] = [by_key[kind, key] for kind, key in keys]
         return jsonify({'code': 200, 'message': 'success', 'data': summary}), 200
 
+    except InvalidFilter as exc:
+        return jsonify({'code': 400, 'message': str(exc), 'data': None}), 400
     except Exception as e:
         logger.error(f'获取购买记录异常: {str(e)}', exc_info=True)
         return jsonify({'code': 500, 'message': str(e), 'data': None}), 500

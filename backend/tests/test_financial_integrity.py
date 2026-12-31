@@ -225,3 +225,28 @@ def test_invoice_edits_keep_tax_inclusive_totals(ledger):
     assert ledger.get('/api/events/1').json['data']['spent_amount'] == 123.11
     assert ledger.put(url, json={'total_amount': 'NaN'}).status_code == 400
     assert ledger.get('/api/events/1').json['data']['remaining_budget'] == 876.89
+
+
+def test_filter_and_sort_before_pagination(ledger):
+    add_invoice()
+    base = '/api/events/1/records'
+    assert ledger.post(base, json=dict(payload(), item_name='USB_100%', invoice_files=[],
+                                       amount=10, purchase_date='2025-01-01')).status_code == 201
+
+    def fetch(**kwargs):
+        response = ledger.get(base, query_string=dict(include_invoices=1, page_size=1, **kwargs))
+        assert response.status_code == 200, response.json
+        return response.json['data']
+
+    assert fetch(sort='amount', order='asc')['records'][0]['display_id'] == 'P2'
+    assert fetch(sort='amount', order='asc', page=2)['records'][0]['display_id'] == 'I1'
+    assert fetch(q='sensor')['records'][0]['display_id'] == 'P1'
+    assert fetch(q='%')['total_count'] == 1
+    assert fetch(invoice_status='no_invoice')['records'][0]['display_id'] == 'P2'
+    assert fetch(reimburse_status='reimbursed')['total_count'] == 0
+    filtered = fetch(start_date='2026-01-01', end_date='2026-01-01', min_amount=50,
+                     max_amount=100, uploader='finance')
+    assert filtered['total_count'] == 1 and float(filtered['total_amount']) == 100
+    assert fetch(highlight='P1')['records'][0]['display_id'] == 'P1'
+    assert fetch(highlight='I1')['records'][0]['display_id'] == 'I1'
+    assert ledger.get(base + '?include_invoices=1&min_amount=NaN').status_code == 400

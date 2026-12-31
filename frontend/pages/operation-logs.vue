@@ -92,7 +92,7 @@
                 v-if="log.event_id"
                 href="javascript:void(0)"
                 class="event-link"
-                @click="navigateTo(`/projects/${log.event_id}`)"
+                @click="navigateTo(`/purchases/${log.event_id}`)"
                 :title="log.event_name"
               >
                 {{ log.event_name }}
@@ -255,33 +255,33 @@ function navigateToDetail(log: any) {
 
   switch (target_type) {
     case 'event':
-      navigateTo(`/projects/${target_id}`)
+      navigateTo(`/purchases/${target_id}`)
       break
     case 'purchase_record':
       // 跳转到项目的购买记录页面，高亮目标记录
       if (event_id) {
-        navigateTo(`/purchases/${event_id}?highlight=${target_id}`)
+        navigateTo(`/purchases/${event_id}?highlight=P${target_id}`)
       }
       break
     case 'invoice':
       if (event_id) {
-        navigateTo(`/purchases/${event_id}?highlight=${target_id}&tab=invoices`)
+        navigateTo(`/purchases/${event_id}?highlight=I${target_id}`)
       }
       break
     case 'voucher':
       if (event_id) {
-        navigateTo(`/purchases/${event_id}?highlight=${target_id}&tab=vouchers`)
+        navigateTo(`/purchases/${event_id}`)
       }
       break
     case 'user':
-      navigateTo(`/users/${target_id}`)
+      navigateTo('/users')
       break
     case 'invitation_code':
-      navigateTo('/settings?tab=invitation')
+      navigateTo('/invitation-codes')
       break
     default:
       if (event_id) {
-        navigateTo(`/projects/${event_id}`)
+        navigateTo(`/purchases/${event_id}`)
       }
   }
 }
