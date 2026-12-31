@@ -131,10 +131,7 @@ export const useEventStore = defineStore('eventStore', {
           parseFloat(String(ev.invoice_total_amount || 0)) -
           parseFloat(String(ev.reimbursed_amount || 0))
         )
-        remainingBudget += Math.max(0,
-          parseFloat(String(ev.total_budget || 0)) -
-          parseFloat(String(ev.spent_amount || 0))
-        )
+        remainingBudget += Number(ev.total_budget || 0) - Number(ev.spent_amount || 0)
       }
 
       return { totalAmount, invoiceTotal, pendingReimburse, recordCount, remainingBudget }

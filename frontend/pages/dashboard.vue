@@ -387,9 +387,9 @@ const statCards = computed(() => {
       totalBudget: Number(ev.total_budget || 0),
       invoiceTotal: Number(ev.invoice_total_amount || 0),
       reimbursedAmount: Number(ev.reimbursed_amount || 0),
-      remainingBudget: Math.max(0, Number(ev.total_budget || 0) - Number(ev.spent_amount || 0)),
+      remainingBudget: getEventRemaining(ev),
       budgetUsageRate: Number(ev.total_budget || 0) > 0 ? ((Number(ev.spent_amount || 0) / Number(ev.total_budget || 0)) * 100).toFixed(1) : '0.0',
-      budgetRemainingRate: Number(ev.total_budget || 0) > 0 ? ((Math.max(0, Number(ev.total_budget || 0) - Number(ev.spent_amount || 0)) / Number(ev.total_budget || 0)) * 100).toFixed(1) : '100.0',
+      budgetRemainingRate: Number(ev.total_budget || 0) > 0 ? ((getEventRemaining(ev) / Number(ev.total_budget || 0)) * 100).toFixed(1) : '100.0',
       reimburseRate: Number(ev.invoice_total_amount || 0) > 0 ? ((Number(ev.reimbursed_amount || 0) / Number(ev.invoice_total_amount || 0)) * 100).toFixed(1) : '0.0',
       pendingReimburse: Math.max(0, Number(ev.invoice_total_amount || 0) - Number(ev.reimbursed_amount || 0)),
     }
@@ -408,7 +408,7 @@ const statCards = computed(() => {
     // 只统计进行中的项目
     const ongoingTotalBudget = ongoingEvents.value.reduce((sum, e) => sum + Number(e.total_budget || 0), 0)
     const ongoingSpent = ongoingEvents.value.reduce((sum, e) => sum + Number(e.spent_amount || 0), 0)
-    const totalRemaining = Math.max(0, ongoingTotalBudget - ongoingSpent)
+    const totalRemaining = ongoingTotalBudget - ongoingSpent
     const remainingRate = ongoingTotalBudget > 0 ? ((totalRemaining / ongoingTotalBudget) * 100).toFixed(1) : '100.0'
     const ongoingRecords = ongoingEvents.value.reduce((sum, e) => sum + (e.invoice_count || 0) + (e.purchase_record_count || 0), 0)
     return [
@@ -421,7 +421,7 @@ const statCards = computed(() => {
   }
 
   // 全部项目汇总（包含已结束的）
-  const totalRemaining = Math.max(0, s.totalBudget - s.totalAmount)
+  const totalRemaining = s.totalBudget - s.totalAmount
   const remainingRate = s.totalBudget > 0 ? ((totalRemaining / s.totalBudget) * 100).toFixed(1) : '100.0'
   return [
     { key: 'events', variant: 'indigo', value: s.totalEvents, label: '项目总数', sub: `${s.ongoingEvents} 个进行中 | ${s.totalEvents - s.ongoingEvents} 个已结束`, subTrend: '', link: '/projects', prefix: '', displayValue: String(s.totalEvents) },

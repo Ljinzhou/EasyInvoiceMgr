@@ -629,7 +629,7 @@ def get_purchase_records(event_id):
                 'record_id': invoice.invoice_id, 'event_id': invoice.event_id,
                 'item_name': invoice.project_name or invoice.file_name,
                 'purchase_platform': '发票上传', 'purchase_date': invoice.invoice_date.isoformat(),
-                'amount': float(invoice.amount), 'total_amount': float(invoice.total_amount),
+                'amount': float(invoice.total_amount), 'total_amount': float(invoice.total_amount),
                 'receipt_image_url': url, 'receipt_image_name': invoice.file_name,
                 'has_invoice': True, 'invoice_url': url, 'invoice_name': invoice.file_name,
                 'invoice_type': invoice.invoice_type, 'invoice_number': invoice.invoice_number,

@@ -162,3 +162,66 @@ def test_manual_total_survives_without_parsed_amounts(ledger):
     assert ledger.put(url, json={'invoice_files': [], 'amount': 80, 'total_amount': 75}).status_code == 200
     row = record()
     assert row.amount == 80 and not row.has_invoice and row.total_amount == 0
+
+
+def test_budget_consistent_across_list_detail_page_and_ranking(ledger):
+    add_invoice(paid=True)
+    invoice = db.session.get(Invoice, 1)
+    invoice.total_amount = 23
+    db.session.get(Event, 1).total_budget = 110
+    db.session.commit()
+    # 购买支出 100，独立发票含税 23 且已报销，预算 110，超支 13。
+    assert ledger.put('/api/records/1', json={'remarks': 'check'}).status_code == 200
+    db.session.remove()
+    listed = ledger.get('/api/events').json['data']['data']
+    detail = ledger.get('/api/events/1').json['data']
+    for event in (next(row for row in listed if row['event_id'] == 1), detail):
+        assert event['spent_amount'] == event['invoice_total_amount'] == 123
+        assert event['reimbursed_amount'] == 23
+        assert event['remaining_budget'] == -13
+    assert db.session.get(Event, 1).remaining_budget == -13
+    page = ledger.get('/api/events/1/records?include_invoices=1').json['data']
+    assert float(page['total_amount']) == sum(row['amount'] for row in page['records']) == 123
+    assert float(page['pending_reimburse']) == 100
+    assert ledger.get('/api/events/stats/user-summary').json['data']['rankings'][0]['total_amount'] == 123
+
+
+def test_event_list_query_count_is_bounded(ledger):
+    from sqlalchemy import event
+
+    for index in range(8):
+        leader = User(username=f'lead{index}', real_name='Lead', password_hash='x')
+        db.session.add(Event(event_name=f'event{index}', creator_id=1, leader=leader, total_budget=100))
+    db.session.commit()
+    engine = db.engine
+    queries = []
+
+    def count_sql(conn, cursor, statement, *args):
+        if statement.lstrip().upper().startswith('SELECT'):
+            queries.append(statement)
+
+    event.listen(engine, 'before_cursor_execute', count_sql)
+    try:
+        counts = []
+        for size in (1, 10):
+            db.session.remove()
+            queries.clear()
+            response = ledger.get(f'/api/events?page_size={size}')
+            assert len(response.json['data']['data']) == size
+            counts.append(len(queries))
+        print('SELECT counts for 1 and 10 events:', counts)
+        assert counts[1] <= counts[0] + 1 and counts[1] <= 12
+    finally:
+        event.remove(engine, 'before_cursor_execute', count_sql)
+
+
+def test_invoice_edits_keep_tax_inclusive_totals(ledger):
+    add_invoice()
+    url = '/api/invoices/1'
+    assert ledger.put(url, json={'amount': 21}).status_code == 200
+    assert ledger.get('/api/events/1').json['data']['spent_amount'] == 121
+    assert ledger.put(url, json={'total_amount': '23.105'}).status_code == 200
+    assert ledger.put(url, json={'amount': 22}).status_code == 200
+    assert ledger.get('/api/events/1').json['data']['spent_amount'] == 123.11
+    assert ledger.put(url, json={'total_amount': 'NaN'}).status_code == 400
+    assert ledger.get('/api/events/1').json['data']['remaining_budget'] == 876.89

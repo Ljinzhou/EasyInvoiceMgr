@@ -7,7 +7,8 @@ from utils.permissions import (
     is_event_reviewer,
     resolve_auto_reviewer_id,
 )
-from utils.event_stats import recalc_event_stats
+from utils.event_stats import compute_event_stats_batch, event_summary, recalc_event_stats
+from sqlalchemy.orm import joinedload
 from datetime import datetime, timezone
 from sqlalchemy import func
 import logging
@@ -355,9 +356,12 @@ def get_events():
         if status:
             query = query.filter_by(status=status)
         
-        total = query.count()
-        events = query.order_by(Event.created_at.desc()).paginate(page=page, per_page=page_size, error_out=False)
-        
+        events = query.options(joinedload(Event.leader)).order_by(
+            Event.created_at.desc(), Event.event_id.desc()
+        ).paginate(page=page, per_page=page_size, error_out=False)
+        total = events.total
+        stats = compute_event_stats_batch(event.event_id for event in events.items)
+
         # 构建当前用户所属的赛事 ID 集合（用于 is_member 标记）
         member_event_ids = set()
         if user and user.user_type not in ['admin', 'teacher', 'student_admin']:
@@ -382,40 +386,13 @@ def get_events():
 
         events_data = []
         for event in events.items:
-            leader = User.query.get(event.leader_id) if event.leader_id else None
+            leader = event.leader
 
             # 计算 is_member：当前用户能否操作该赛事？
             is_member = True
             if user and user.user_type not in ['admin', 'teacher', 'student_admin']:
-                is_member = (event.creator_id == current_user_id) or (event.event_id in member_event_ids)
+                is_member = (event.creator_id == int(current_user_id)) or (event.event_id in member_event_ids)
             
-            invoice_count = Invoice.query.filter_by(event_id=event.event_id, is_deleted=False).count()
-            purchase_count = PurchaseRecord.query.filter_by(event_id=event.event_id, is_deleted=False).count()
-
-            # 发票总额：来自Invoice表 + PurchaseRecord中有发票的记录
-            invoice_table_total = db.session.query(db.func.sum(Invoice.amount)).filter_by(
-                event_id=event.event_id, is_deleted=False
-            ).scalar() or 0
-            purchase_invoice_total = db.session.query(db.func.sum(PurchaseRecord.total_amount)).filter_by(
-                event_id=event.event_id, is_deleted=False, has_invoice=True
-            ).scalar() or 0
-            invoice_total = float(invoice_table_total) + float(purchase_invoice_total)
-
-            purchase_total = db.session.query(db.func.sum(PurchaseRecord.amount)).filter_by(
-                event_id=event.event_id, is_deleted=False
-            ).scalar() or 0
-
-            total_spent = float(invoice_table_total) + float(purchase_total)
-
-            # 已报销金额：动态计算，确保数据准确
-            invoice_reimbursed = db.session.query(db.func.sum(Invoice.total_amount)).filter_by(
-                event_id=event.event_id, is_deleted=False, is_reimbursed=True
-            ).scalar() or 0
-            purchase_reimbursed = db.session.query(db.func.sum(PurchaseRecord.total_amount)).filter_by(
-                event_id=event.event_id, is_deleted=False, has_invoice=True, is_reimbursed=True
-            ).scalar() or 0
-            reimbursed_amount = float(invoice_reimbursed) + float(purchase_reimbursed)
-
             events_data.append({
                 'event_id': event.event_id,
                 'event_name': event.event_name,
@@ -426,14 +403,7 @@ def get_events():
                 'upload_start_time': event.upload_start_time.isoformat() if event.upload_start_time else None,
                 'upload_end_time': event.upload_end_time.isoformat() if event.upload_end_time else None,
                 'total_budget': float(event.total_budget),
-                'reimbursed_amount': reimbursed_amount,
-                'remaining_budget': float(event.total_budget) - reimbursed_amount,
-                'spent_amount': total_spent,
-                'invoice_total_amount': invoice_total,
-                'purchase_total_amount': float(purchase_total),
-                'invoice_count': invoice_count,
-                'purchase_record_count': purchase_count,
-                'voucher_count': invoice_count + purchase_count,
+                **event_summary(event, stats[event.event_id]),
                 'creator_id': event.creator_id,
                 'leader_id': event.leader_id,
                 'leader_name': leader.real_name if leader else None,
@@ -656,36 +626,11 @@ def get_event(event_id):
             member_check = EventMember.query.filter_by(
                 event_id=event_id, user_id=current_user_id, is_deleted=False
             ).first()
-            event_is_member = (event.creator_id == current_user_id) or (member_check is not None)
+            event_is_member = (event.creator_id == int(current_user_id)) or (member_check is not None)
 
         leader = User.query.get(event.leader_id) if event.leader_id else None
         
-        invoice_count = Invoice.query.filter_by(event_id=event_id, is_deleted=False).count()
-        purchase_count = PurchaseRecord.query.filter_by(event_id=event_id, is_deleted=False).count()
-
-        # 发票总额：来自Invoice表 + PurchaseRecord中有发票的记录
-        invoice_table_total = db.session.query(db.func.sum(Invoice.amount)).filter_by(
-            event_id=event_id, is_deleted=False
-        ).scalar() or 0
-        purchase_invoice_total = db.session.query(db.func.sum(PurchaseRecord.total_amount)).filter_by(
-            event_id=event_id, is_deleted=False, has_invoice=True
-        ).scalar() or 0
-        invoice_total = float(invoice_table_total) + float(purchase_invoice_total)
-
-        purchase_total = db.session.query(db.func.sum(PurchaseRecord.amount)).filter_by(
-            event_id=event_id, is_deleted=False
-        ).scalar() or 0
-
-        total_spent = float(invoice_table_total) + float(purchase_total)
-
-        # 已报销金额：动态计算，确保数据准确
-        invoice_reimbursed = db.session.query(db.func.sum(Invoice.total_amount)).filter_by(
-            event_id=event_id, is_deleted=False, is_reimbursed=True
-        ).scalar() or 0
-        purchase_reimbursed = db.session.query(db.func.sum(PurchaseRecord.total_amount)).filter_by(
-            event_id=event_id, is_deleted=False, has_invoice=True, is_reimbursed=True
-        ).scalar() or 0
-        reimbursed_amount = float(invoice_reimbursed) + float(purchase_reimbursed)
+        stats = compute_event_stats_batch([event_id])[event_id]
 
         return jsonify({
             'code': 200,
@@ -703,14 +648,7 @@ def get_event(event_id):
                 'leader_id': event.leader_id,
                 'leader_name': leader.real_name if leader else None,
                 'total_budget': float(event.total_budget),
-                'reimbursed_amount': reimbursed_amount,
-                'remaining_budget': float(event.total_budget) - reimbursed_amount,
-                'spent_amount': total_spent,
-                'invoice_total_amount': invoice_total,
-                'purchase_total_amount': float(purchase_total),
-                'invoice_count': invoice_count,
-                'purchase_record_count': purchase_count,
-                'voucher_count': invoice_count + purchase_count,
+                **event_summary(event, stats),
                 'is_member': event_is_member,
                 'join_review_mode': event.join_review_mode or 'manual',
                 'can_review_join': is_event_reviewer(event, user),
@@ -1374,7 +1312,7 @@ def get_user_summary():
         # 按上传人聚合发票
         inv_sq = db.session.query(
             Invoice.uploader_id,
-            func.sum(Invoice.amount).label('inv_total'),
+            func.sum(Invoice.total_amount).label('inv_total'),
             func.count(Invoice.invoice_id).label('inv_count')
         ).filter(
             Invoice.event_id.in_(event_ids),

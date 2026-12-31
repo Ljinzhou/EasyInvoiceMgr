@@ -378,7 +378,7 @@ class ExportService:
                 'id': f'I{invoice.invoice_id}',
                 'item_name': invoice.project_name or '',
                 'purchase_platform': '发票上传',
-                'amount': float(invoice.amount) if invoice.amount else 0,
+                'amount': float(invoice.total_amount or 0),
                 'purchase_date': invoice.invoice_date.strftime('%Y-%m-%d') if invoice.invoice_date else '',
                 'invoice_date': invoice.invoice_date.strftime('%Y-%m-%d') if invoice.invoice_date else '',
                 'uploader_name': uploader.real_name if uploader else '未知',

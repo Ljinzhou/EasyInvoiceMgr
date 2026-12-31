@@ -3,9 +3,9 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Invoice, Event, User, EventMember
 from utils.storage import storage_manager
 from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from utils.permissions import ensure_event_membership, check_student_event_access
 from utils.event_stats import recalc_event_stats
-from models import EventMember, Event
 import logging
 
 
@@ -30,6 +30,19 @@ INVOICE_FIELD_LABELS = {
     'invoice_number': '发票号码',
     'remarks': '备注',
 }
+
+
+def _invoice_money(value):
+    try:
+        amount = Decimal(str(value))
+        if not amount.is_finite() or amount < 0:
+            raise ValueError
+        amount = amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if amount >= Decimal('10000000000'):
+            raise ValueError
+        return amount
+    except (InvalidOperation, ValueError):
+        raise ValueError('发票金额必须为有效的非负金额') from None
 
 
 def _format_invoice_value(field, value):
@@ -113,7 +126,7 @@ def get_invoices():
                 'invoice_number': invoice.invoice_number,
                 'project_name': invoice.project_name,
                 'amount': float(invoice.amount),
-                'total_amount': float(invoice.total_amount) if invoice.total_amount else float(invoice.amount),
+                'total_amount': float(invoice.total_amount),
                 'invoice_date': invoice.invoice_date.isoformat() if invoice.invoice_date else None,
                 'status': invoice.status,
                 'reviewer_id': invoice.reviewer_id,
@@ -189,6 +202,12 @@ def create_invoice():
                 'data': None
             }), 400
         
+        try:
+            amount = _invoice_money(request.form.get('amount', 0))
+            total_amount = _invoice_money(request.form.get('total_amount', amount))
+        except ValueError as exc:
+            return jsonify({'code': 400, 'message': str(exc), 'data': None}), 400
+
         event_id = request.form.get('event_id')
         if not event_id:
             logger.warning('缺少event_id参数')
@@ -236,7 +255,6 @@ def create_invoice():
             image_url = f'/uploads/{file.filename}'
             logger.warning('COS服务不可用，使用本地存储')
         
-        from decimal import Decimal
         
         invoice = Invoice(
             event_id=int(event_id),
@@ -247,8 +265,8 @@ def create_invoice():
             invoice_type=request.form.get('invoice_type'),
             invoice_number=request.form.get('invoice_number'),
             project_name=request.form.get('project_name'),
-            amount=Decimal(str(request.form.get('amount', 0))),
-            total_amount=Decimal(str(request.form.get('total_amount', request.form.get('amount', 0)))),
+            amount=amount,
+            total_amount=total_amount,
             invoice_date=datetime.strptime(request.form.get('invoice_date'), '%Y-%m-%d') if request.form.get('invoice_date') else None,
             status='approved',
             remarks=request.form.get('remarks')
@@ -649,12 +667,11 @@ def update_invoice(invoice_id):
 
         logger.info(f'更新数据: {data}')
 
-        from decimal import Decimal
 
         # 在 commit 前获取旧值，用于日志记录变更详情
         old_invoice_type = invoice.invoice_type
         old_project_name = invoice.project_name
-        old_amount = float(invoice.amount) if invoice.amount is not None else None
+        old_money = {'amount': invoice.amount, 'total_amount': invoice.total_amount}
         old_invoice_date = invoice.invoice_date
         old_invoice_number = invoice.invoice_number
         old_remarks = invoice.remarks
@@ -663,9 +680,15 @@ def update_invoice(invoice_id):
             invoice.invoice_type = data['invoice_type']
         if 'project_name' in data and data['project_name']:
             invoice.project_name = data['project_name']
-        if 'amount' in data:
-            new_amount = Decimal(str(data['amount']))
-            invoice.amount = new_amount
+        try:
+            money = {k: _invoice_money(data[k]) for k in old_money if k in data}
+        except ValueError as exc:
+            return jsonify({'code': 400, 'message': str(exc), 'data': None}), 400
+        # 兼容只维护单一金额的客户端，已区分价税的票据保留原合计。
+        if 'amount' in money and invoice.total_amount == invoice.amount:
+            money.setdefault('total_amount', money['amount'])
+        for key, value in money.items():
+            setattr(invoice, key, value)
         if 'invoice_date' in data and data['invoice_date']:
             invoice.invoice_date = datetime.strptime(data['invoice_date'], '%Y-%m-%d').date()
         if 'invoice_number' in data:
@@ -679,13 +702,9 @@ def update_invoice(invoice_id):
             changes['invoice_type'] = {'old': old_invoice_type, 'new': data['invoice_type']}
         if 'project_name' in data and not _invoice_values_equal('project_name', old_project_name, data['project_name']):
             changes['project_name'] = {'old': old_project_name, 'new': data['project_name']}
-        if 'amount' in data:
-            try:
-                new_amount_val = float(Decimal(str(data['amount'])))
-            except Exception:
-                new_amount_val = data['amount']
-            if not _invoice_values_equal('amount', old_amount, new_amount_val):
-                changes['amount'] = {'old': old_amount, 'new': new_amount_val}
+        for key, value in money.items():
+            if old_money[key] != value:
+                changes[key] = {'old': float(old_money[key]), 'new': float(value)}
         if 'invoice_date' in data and data['invoice_date']:
             new_date = datetime.strptime(data['invoice_date'], '%Y-%m-%d').date()
             if not _invoice_values_equal('invoice_date', old_invoice_date, new_date):
@@ -714,7 +733,7 @@ def update_invoice(invoice_id):
             action_desc = f'修改发票「{target_name}」，项目「{invoice.project_name or event_name_str}」'
 
         # 金额等字段可能影响赛事汇总，统一重算
-        if 'amount' in data:
+        if money:
             recalc_event_stats(invoice.event_id)
 
         db.session.commit()
@@ -779,7 +798,7 @@ def batch_reimburse_invoices():
                     'project_name': invoice.project_name,
                     'event_id': invoice.event_id,
                     'event_name': event.event_name if event else None,
-                    'amount': float(invoice.amount)
+                    'amount': float(invoice.total_amount)
                 })
                 count += 1
         
@@ -866,7 +885,7 @@ def reimburse_invoice(invoice_id):
             detail={
                 'invoice_number': invoice.invoice_number,
                 'project_name': invoice.project_name,
-                'amount': float(invoice.amount),
+                'amount': float(invoice.total_amount),
                 'reimbursed_at': invoice.reimbursed_at.isoformat() if invoice.reimbursed_at else None
             }
         )

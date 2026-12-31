@@ -11,7 +11,8 @@ def _entries(model, event_id, uploader_id):
     stmt = select(
         literal('P' if purchase else 'I').label('kind'),
         (model.record_id if purchase else model.invoice_id).label('id'),
-        model.created_at, model.amount, billed.label('billed'),
+        model.created_at, (model.amount if purchase else model.total_amount).label('amount'),
+        billed.label('billed'),
         case((model.is_reimbursed, 0), else_=billed).label('pending'),
     ).where(model.event_id == event_id, model.is_deleted.is_(False))
     if uploader_id is not None:
