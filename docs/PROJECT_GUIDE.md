@@ -69,7 +69,6 @@ EasyInvoiceMgr/
 │   │   ├── operation_log.py   ★ OperationLog 模型 + LogService（实际被所有路由使用）
 │   │   ├── crypto_utils.py    Fernet encrypt_value / decrypt_value
 │   │   └── __init__.py        （空文件）
-│   ├── models/operation_log.py OperationLog+LogService 的**重复副本**，无任何引用（见「已知坑」）
 │   ├── migrations/            Alembic：env.py + versions/（基线 + 7 个增量，当前 head a7b8c9d0e1f2）
 │   ├── data/                  运行时目录：SQLite 数据库文件（gitignore）
 │   ├── uploads/  exports/     运行时目录（gitignore）
@@ -130,7 +129,7 @@ EasyInvoiceMgr/
 | `stores/userStore.ts`                | 登录态与用户资料在 `localStorage('user')` 的读写，`realName/userType/userRole/userId/initial` 计算属性                                                                 | 角色中文映射写在这里                         |
 | `stores/eventStore.ts`               | 项目列表的**唯一数据源**：`fetchEvents/ensureLoaded/refreshAfterMutation/invalidateAndRefresh`，叠加 `stores/cache.ts` 缓存；getter `fullStats`/`totalStats`/`isStale`；**待审加入申请红点**：`fetchPendingJoinCounts()` 拉 `GET /events/join-requests/pending-summary`，写入 `pendingJoinCounts`/`pendingJoinTotal`，getter `pendingJoinCountFor(eventId)` 供项目卡片复用（拉过汇总接口后以它为准，避免列表数据过期红点不消失） | 任何项目相关页面都应通过它取数，不要各自 `GET /events`；任何会改变待审数量的动作（审核通过/驳回）后都要调 `fetchPendingJoinCounts()` |
 | `stores/cache.ts`                    | 带 TTL 的 Map 缓存 + 命中率统计 + localStorage 持久化；`invalidateEventCache/invalidateInvoiceCache/invalidateUserCache`                                           | 改缓存时长改 `defaultExpiry`             |
-| `pages/purchases/[id].vue`           | **全站最大文件（4491 行）**：项目详情 + 购买记录增删改 + 上传 + OCR 解析 + 转图预览 + 转移 + 报销；**附件多文件**：购物凭证/发票均用 `receiptDrafts`/`invoiceDrafts` 草稿数组 + `file-grid` 磁贴，可开票为单选框（勾选「无法开票」即不传发票，默认必须上传发票，未传则 `has_invoice=false` 记「无发票」）                                                                                      | 核心链路，改动前先定位再动                      |
+| `pages/purchases/[id].vue`           | **购买记录页**：项目详情 + 购买记录增删改 + 上传 + OCR 解析 + 转图预览 + 转移 + 报销；**附件多文件**：购物凭证/发票均用 `receiptDrafts`/`invoiceDrafts` 草稿数组 + `file-grid` 磁贴，可开票为单选框（勾选「无法开票」即不传发票，默认必须上传发票，未传则 `has_invoice=false` 记「无发票」）                                                                                      | 核心链路，改动前先定位再动                      |
 | `pages/events/[id]/members.vue`      | 人员管理：成员列表（含**加入时间 / 加入方式 / 审核人**）、添加/编辑/移除成员；`can_review_join` 为真时才渲染「加入申请」入口与待审数量角标                                                                            | 审核入口必须由后端 `can_review_join` 驱动，不要在前端硬编码角色                |
 | `pages/events/[id]/join-requests.vue` | 加入申请审核页（`/events/<id>/join-requests`）：按 `pending/approved/rejected/全部` 筛选、通过（直接成为成员）/驳回（可填理由）；接口返回 403 时整页渲染「无权访问」，不显示任何申请数据                                 | 新增审核动作走 `POST .../review`，成功后必须 `loadRequests()` 刷新                   |
 | `pages/settings/index.vue`           | 系统配置、AI 模型配置、备份/恢复、版本更新指引（管理员）                                                                                                                        | 与 `routes/system.py` 一一对应          |
@@ -153,7 +152,7 @@ EasyInvoiceMgr/
 | `AI_PROVIDER` / `AI_MODEL` / `AI_API_URL`                                      | `deepseek` / `deepseek-flash` / 空                              | AI 兜底配置，**DB 配置优先**    |       |
 | `DEEPSEEK_API_KEY` / `SILICONFLOW_API_KEY`                                     | 空                                                            | 两家服务商各自的密钥            |       |
 | `CORS_ORIGINS`                                                                 | `http://localhost:3000,3001,127.0.0.1:3000,3001`             | 逗号分隔，`config.py` 解析为列表 |       |
-| `ADMIN_PASSWORD`                                                               | `admin`                                                      | 每次启动强制重置 admin 密码      |       |
+| `ADMIN_PASSWORD`                                                               | `admin`                                                      | 仅创建 admin 时初始化密码      |       |
 | `HOST_PROJECT_DIR`                                                             | 无                                                            | 容器内映射的项目目录，备份范围用       |       |
 
 > `FERNET_KEY` 不是 `config.py` 变量，由 `backend/utils/crypto_utils.py` 直接读取，用于加密 `system_configs.ai_api_key` 和用户 `password_encrypted`；未设置时从 `SECRET_KEY` 派生。生产环境应显式设置为随机值并妥善备份，更换密钥会导致既有密文无法解密。
@@ -210,7 +209,7 @@ EasyInvoiceMgr/
 | 新增操作日志埋点                     | `backend/routes/<模块>.py`                                                                                                                    | 直接调用 `utils.operation_log.log_operation()`（已全局导入，8 个路由文件共 35 处调用）。**不要**再自定义 `_log_operation` 私有函数                                                    |
 | 改权限判定（学生能否操作某项目数据）           | `backend/utils/permissions.py`                                                                                                                 | `check_student_event_access(event_id, user)` 与 `ensure_event_membership(event_id, user_id)`；角色常量 `PRIVILEGED_USER_TYPES = ['admin','teacher','student_admin']`             |
 | 改比赛加入审核规则                    | `backend/utils/permissions.py`（`is_event_reviewer` 谁能审）→ `backend/routes/events.py`（`create_join_request`/`review_join_request`）→ `frontend/pages/events/[id]/join-requests.vue`（审核页） | `Event.join_review_mode`：`manual` 待审、`auto` 提交即入；自动审核的审核人取 `permissions.resolve_auto_reviewer_id()`（管理员）；审核方式在**创建**（`frontend/pages/events/create.vue`）与**编辑**（`frontend/pages/projects/index.vue` 的编辑弹窗，走 `PUT /events/<id>`）两处都能改，手动改库不要绕过 `_parse_join_review_mode` 的取值校验 |
-| 改初始管理员账号                     | `backend/app.py: _seed_admin_user()` + 环境变量 `ADMIN_PASSWORD`                                                                                 | 注意：**每次启动都会覆盖密码哈希与 `password_encrypted`**                                                                                                  |
+| 改初始管理员账号                     | `backend/app.py: _seed_admin_user()` + 环境变量 `ADMIN_PASSWORD`                                                                                 | 已有账号重启后保留原密码                                                                                                  |
 | 改用户密码存储 / 管理员查看密码           | `backend/models.py`（`password_encrypted`）→ `backend/utils/crypto_utils.py`（`encrypt_password`/`decrypt_password`）→ `backend/routes/auth.py`（`register`、`change_password`、`get_user_passwords`、`reset_user_password`）→ `frontend/pages/users/index.vue` | 注册/改密/重置时同时写单向哈希与可逆密文；历史账号只能由管理员重置补密文；禁止把明文写入日志 |
 | 加依赖                          | 后端 `backend/requirements.txt`；前端 `frontend/package.json`（用 pnpm，勿混用 npm）                                                                     | —                                                                                                                  |
 
@@ -231,6 +230,12 @@ EasyInvoiceMgr/
 > 加入申请权限：`GET /join-requests` 与 `review` 仅**比赛负责人 / 指导老师 / admin**（`utils.permissions.is_event_reviewer`）可用，其他人返回 403，前端不渲染入口；`POST /events/<id>/join-requests` 任何未加入且比赛进行中的用户可调，`join_review_mode='auto'` 时当场成为成员。
 
 **purchase_records（`/api`）**：GET/POST `/events/<id>/records`｜PUT/DELETE `/records/<id>`｜POST `/records/<id>/transfer`、`/records/batch-transfer`、`/records/<id>/reimburse`、`/records/<id>/re-parse-invoice`｜GET `/records/<id>/download-invoice`、`/records/<id>/preview-invoice`、`/records/<id>/files/<file_id>/download`
+
+购买页使用 `GET /api/events/<id>/records?include_invoices=1`。由 `utils/record_page.py` 先按项目和可选的上传人汇总，再对两类记录统一排序分页。省略参数时只查购买记录。响应中的 `total_amount`、`invoice_total`、`pending_reimburse` 按跨页范围汇总。页面其他搜索和筛选只作用于当页。
+
+- 混合列表的 `display_id` 为 P 加购买记录编号或 I 加独立发票编号。按 `record_type` 选择写入接口。批量转移只接受购买记录的正整数或 P 前缀编号。
+- 已报销的记录只允许仅含 `remarks` 的更新，禁止删除和转移。统计失败会回滚批量转移及其日志。
+- 部署时先更新后端，再更新前端，刷新所有旧页面。历史报销、金额和附件不自动回填。
 
 > 购买记录附件：创建/更新接受 `receipt_files`、`invoice_files` 数组（元素 `{file_key, preview_key?, original_filename?, file_md5?}`；发票元素另外支持逐张解析结果 `{invoice_number, invoice_date, invoice_tax_number, invoice_type, item_name, amount, parse_status, parse_error}`），也兼容旧的单文件字段 `receipt_image_url`、`invoice_file_key` 等；`receipt_files` 至少一项，`invoice_files` 为空即「无发票」（`has_invoice=false`）；勾选 `cannot_invoice` 时发票附件会被清空。列表响应额外带 `receipt_files`/`receipt_count`/`invoice_files`/`invoice_count`。
 
@@ -276,12 +281,10 @@ EasyInvoiceMgr/
 
 | 类别      | 内容                                                                                                                                                                                                                                             |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 重复文件    | `backend/models/operation_log.py` 与 `backend/utils/operation_log.py` 是同一实现的两份副本（前者少 `to_dict()` 与部分 action_types）。**全仓无任何模块 import `models.operation_log`**，实际生效的是 `utils/operation_log.py`。改日志逻辑请只改 utils 那份；`models/operation_log.py` 可视为死代码 |
 | 历史脚本    | `backend/migrate.py` 等 PostgreSQL 时代的硬编码连接串脚本已在 SQLite 迁移中删除；`utils/legacy_pg_dump.py` 保留只为解析旧备份包                                                                                                    |
-| 启动副作用   | `app.py: _seed_admin_user()` **每次启动都用 `ADMIN_PASSWORD` 覆盖 admin 的密码哈希与 `password_encrypted`**，手工改库会被覆盖                                                                                                                                                                |
+| 启动副作用   | `app.py: _seed_admin_user()` 仅在 admin 不存在时用 `ADMIN_PASSWORD` 初始化，后续启动保留已有密码                                                                                                                                                                |
 | 迁移语义    | Alembic 版本链为 基线 `5cd03e0a4de7` → `a1b2c3d4e5f6`（backup_records）→ `c3d4e5f6a7b8`（cannot_invoice 列）→ `d4e5f6a7b8c9`（password_encrypted）→ `e5f6a7b8c9d0`（event_join_requests）→ `f6a7b8c9d0e1`（purchase_record_files 多文件附件）→ `a7b8c9d0e1f2`（发票逐张解析字段，head）。空库启动时 `utils/schema_init.py: ensure_schema()` 走 `db.create_all()` + `stamp('head')`；已有 `alembic_version` 的库执行 `upgrade()`                                                       |
 | 表定义漂移   | `utils/legacy_pg_dump.py` 会忽略旧 dump 中模型不存在的表（如历史 `audit_logs`）和列，只灌模型已定义的字段，并打印跳过清单                                                                                                                                         |
-| 静态文件路由  | `app.py: serve_upload_file` 内使用了 `jsonify` 但该函数所在文件未 import `jsonify`（仅 import 了 `send_from_directory/send_file/request`）——错误分支会二次抛 `NameError`                                                                                                |
 | 上传路由鉴权  | `parse.py` 的 `/upload-file` 使用 `@cross_origin` 但**未加 `@jwt_required`**，是唯一免鉴权的写接口                                                                                                                                                              |
 | 前端代理    | `nuxt.config.ts` 的 `routeRules.proxy` 会剥掉 `/uploads` 前缀（注释已记录），故改用 `server/middleware/proxy-uploads.ts`；改代理时勿退回 routeRules                                                                                                                     |
 | 附件单一真源 | 购买记录的购物凭证/发票真源是明细表 `purchase_record_files`；`purchase_records.receipt_image_url / invoice_file_key / invoice_preview_key / invoice_original_filename / invoice_md5` 只是「第一个文件」的兼容镜像，导出、旧快照恢复仍读旧列。改附件逻辑必须同时维护两边（`_replace_record_files` + `_sync_legacy_file_columns`）；多张发票时旧列只放第一张，金额等汇总值必须以附件表逐张字段为准，不能用第一张的结果覆盖                                                                                 |
@@ -291,7 +294,7 @@ EasyInvoiceMgr/
 | 超大文件    | `pages/purchases/[id].vue` 4491 行、`pages/projects/index.vue` 1982 行、`pages/settings/index.vue` 2068 行，混合了列表/表单/弹窗/预览/上传逻辑。修改前先用 grep 定位，避免整文件重写                                                                                                |
 | 本地未入库文件 | `dev.ps1` / `dev.bat` 出现在 `.gitignore` 末尾，新克隆的仓库**拿不到本地启动脚本**，需按 README 手工起服务或 `docker compose up -d`                                                                                                                                          |
 | 产物目录    | `backend/exports/` 里存在历史导出 zip（`睿抗2026_6_20260630141740.zip`），已被 gitignore；`backend/uploads/` 同理                                                                                                                                               |
-| 密码可逆存储  | `users.password_encrypted` 使用 Fernet 可逆加密（`utils/crypto_utils.encrypt_password/decrypt_password`），密钥来自 `FERNET_KEY` 或 `SECRET_KEY`，更换密钥会导致旧密文全部无法解密；登录仍只校验 `password_hash`。历史账号（除由 `ADMIN_PASSWORD` 种子写入的 admin 外）该列为空，管理员查看时显示“不可恢复”，需用“重置”生成新密码后才能查看。`ADMIN_PASSWORD` 每次启动会同时覆盖 admin 的哈希与密文 |
+| 密码可逆存储  | `users.password_encrypted` 使用 Fernet 可逆加密（`utils/crypto_utils.encrypt_password/decrypt_password`），密钥来自 `FERNET_KEY` 或 `SECRET_KEY`，更换密钥会导致旧密文全部无法解密；登录仍只校验 `password_hash`。历史账号（除由 `ADMIN_PASSWORD` 种子写入的 admin 外）该列为空，管理员查看时显示“不可恢复”，需用“重置”生成新密码后才能查看。`ADMIN_PASSWORD` 仅首次创建 admin 时生效 |
 | 数据库驱动    | 项目已迁移到 SQLite（Python 内置驱动，无额外依赖）。`backend/config.py` 要求 `DATABASE_URL` 以 `sqlite:///` 开头，并统一注入 `SQLite PRAGMA`（WAL / `foreign_keys=ON` / busy_timeout）；SQLite 不支持 `ALTER COLUMN`，改字段必须走 Alembic batch 迁移 |
 
 ---

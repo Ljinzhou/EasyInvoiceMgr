@@ -133,7 +133,7 @@ def login():
         data = request.get_json()
         logger.info(f'登录用户名: {data.get("username")}')
         
-        user = User.query.filter_by(username=data['username']).first()
+        user = User.query.filter_by(username=data['username'], is_deleted=False).first()
         
         if not user or not check_password_hash(user.password_hash, data['password']):
             logger.warning(f'登录失败: 用户名或密码错误')

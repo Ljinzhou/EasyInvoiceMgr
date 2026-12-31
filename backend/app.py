@@ -30,32 +30,24 @@ APP_VERSION = _read_version()
 
 
 def _seed_admin_user(app):
-    """确保存在有效的管理员用户，必要时更新密码哈希。"""
+    """仅在 admin 账号不存在时使用环境变量初始化密码。"""
     from werkzeug.security import generate_password_hash
     from utils.crypto_utils import encrypt_password
     with app.app_context():
         from models import User, db
-        admin_password = os.environ.get('ADMIN_PASSWORD', 'admin')
-        password_hash = generate_password_hash(admin_password)
-        password_encrypted = encrypt_password(admin_password)
-        admin = User.query.filter_by(username='admin').first()
-        if not admin:
-            admin = User(
-                username='admin',
-                password_hash=password_hash,
-                password_encrypted=password_encrypted,
-                real_name='系统管理员',
-                email='admin@example.com',
-                user_type='admin',
-                account_status='active',
-            )
-            db.session.add(admin)
-            logger.info('已创建默认管理员账户')
-        else:
-            # 每次部署都更新密码哈希，确保哈希值正确
-            admin.password_hash = password_hash
-            admin.password_encrypted = password_encrypted
-            logger.info('已更新管理员密码')
+        if User.query.filter_by(username='admin').first():
+            return
+        password = os.environ.get('ADMIN_PASSWORD', 'admin')
+        db.session.add(User(
+            username='admin',
+            password_hash=generate_password_hash(password),
+            password_encrypted=encrypt_password(password),
+            real_name='系统管理员',
+            email='admin@example.com',
+            user_type='admin',
+            account_status='active',
+        ))
+        logger.info('已创建默认管理员账户')
         db.session.commit()
 
 
@@ -90,7 +82,24 @@ def create_app():
             response = app.make_default_options_response()
             return response
 
-    JWTManager(app)
+    jwt = JWTManager(app)
+
+    @jwt.token_in_blocklist_loader
+    def inactive_account(_header, claims):
+        from models import User
+
+        identity = claims.get('sub')
+        if not isinstance(identity, str) or not identity.isascii() or not identity.isdecimal():
+            return True
+        if len(identity) > 19 or int(identity) >= 2**63:
+            return True
+        user = db.session.get(User, int(identity))
+        return not user or user.is_deleted or user.account_status != 'active'
+
+    @jwt.revoked_token_loader
+    def reject_inactive_account(_header, _claims):
+        return jsonify({'code': 401, 'message': '账号不可用，请重新登录', 'data': None}), 401
+
     # 支持从查询参数获取JWT令牌（用于浏览器直接下载文件等场景）
     app.config['JWT_TOKEN_LOCATION'] = ['headers', 'query_string']
     app.config['JWT_QUERY_STRING_NAME'] = 'token'

@@ -674,10 +674,21 @@ class BackupService:
         return count
 
 
+def _shutdown_scheduler(scheduler):
+    if scheduler and scheduler.running:
+        scheduler.shutdown(wait=False)
+
+
 def init_backup_service(app):
     """初始化备份服务和定时调度器"""
     global _backup_service, _scheduler
 
+    import atexit
+
+    if _scheduler is not None:
+        atexit.unregister(_shutdown_scheduler)
+        _shutdown_scheduler(_scheduler)
+        _scheduler = None
     _backup_service = BackupService(app)
 
     # 进程刚启动时不存在任何存活的后台备份线程，
@@ -700,8 +711,7 @@ def init_backup_service(app):
         _scheduler.start()
         logger.info('备份调度器已启动')
 
-        import atexit
-        atexit.register(lambda: _scheduler.shutdown(wait=False))
+        atexit.register(_shutdown_scheduler, _scheduler)
 
     except ImportError:
         logger.warning('APScheduler 未安装，定时备份功能不可用')

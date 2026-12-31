@@ -77,7 +77,7 @@ docker compose up -d
 在项目目录下创建 `.env` 文件，可覆盖默认配置：
 
 ```bash
-ADMIN_PASSWORD=my-password          # 管理员密码，默认 admin
+ADMIN_PASSWORD=my-password          # 仅首次创建 admin 时生效。修改已有密码请在系统内操作
 NUXT_PUBLIC_API_BASE=http://1.2.3.4:5000/api   # 服务器公网IP
 CORS_ORIGINS=http://1.2.3.4:3000              # 前端访问地址
 SECRET_KEY=$(openssl rand -hex 32)            # 生产环境务必修改
