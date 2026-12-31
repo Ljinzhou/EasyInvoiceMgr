@@ -152,6 +152,7 @@
 </template>
 
 <script setup lang="ts">
+import { navigateTo } from '#imports'
 import { ref, computed, onMounted } from 'vue'
 
 const { $api } = useNuxtApp()

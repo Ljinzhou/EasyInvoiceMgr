@@ -17,15 +17,15 @@
         <h2>财务管理系统</h2>
       </div>
       <nav class="sidebar-nav">
-        <NuxtLink to="/dashboard" class="nav-item" :class="{ active: $route.path === '/dashboard' }" @click="mobileMenuOpen = false">
+        <NuxtLink to="/dashboard" class="nav-item" :class="{ active: route.path === '/dashboard' }" @click="mobileMenuOpen = false">
           <span class="nav-icon">📊</span>
           <span class="nav-text">总览面板</span>
         </NuxtLink>
-        <NuxtLink to="/purchases" class="nav-item" :class="{ active: $route.path.startsWith('/purchases') }" @click="mobileMenuOpen = false">
+        <NuxtLink to="/purchases" class="nav-item" :class="{ active: route.path.startsWith('/purchases') }" @click="mobileMenuOpen = false">
           <span class="nav-icon">🛒</span>
           <span class="nav-text">购买记录</span>
         </NuxtLink>
-        <NuxtLink to="/projects" class="nav-item" :class="{ active: $route.path.startsWith('/projects') }" @click="mobileMenuOpen = false">
+        <NuxtLink to="/projects" class="nav-item" :class="{ active: route.path.startsWith('/projects') }" @click="mobileMenuOpen = false">
           <span class="nav-icon">📁</span>
           <span class="nav-text">项目管理</span>
           <span
@@ -34,19 +34,19 @@
             :title="`${eventStore.pendingJoinTotal} 条加入申请待审核`"
           >{{ eventStore.pendingJoinTotal > 99 ? '99+' : eventStore.pendingJoinTotal }}</span>
         </NuxtLink>
-        <NuxtLink v-if="isMounted && canManageUsers" to="/users" class="nav-item" :class="{ active: $route.path.startsWith('/users') }" @click="mobileMenuOpen = false">
+        <NuxtLink v-if="isMounted && canManageUsers" to="/users" class="nav-item" :class="{ active: route.path.startsWith('/users') }" @click="mobileMenuOpen = false">
           <span class="nav-icon">👥</span>
           <span class="nav-text">学生管理</span>
         </NuxtLink>
-        <NuxtLink v-if="isMounted && canManageInvitationCodes" to="/invitation-codes" class="nav-item" :class="{ active: $route.path.startsWith('/invitation-codes') }" @click="mobileMenuOpen = false">
+        <NuxtLink v-if="isMounted && canManageInvitationCodes" to="/invitation-codes" class="nav-item" :class="{ active: route.path.startsWith('/invitation-codes') }" @click="mobileMenuOpen = false">
           <span class="nav-icon">🎫</span>
           <span class="nav-text">邀请码管理</span>
         </NuxtLink>
-        <NuxtLink v-if="isMounted && isAdmin" to="/settings" class="nav-item" :class="{ active: $route.path.startsWith('/settings') }" @click="mobileMenuOpen = false">
+        <NuxtLink v-if="isMounted && isAdmin" to="/settings" class="nav-item" :class="{ active: route.path.startsWith('/settings') }" @click="mobileMenuOpen = false">
           <span class="nav-icon">⚙️</span>
           <span class="nav-text">系统设置</span>
         </NuxtLink>
-        <NuxtLink v-if="isMounted && isAdmin" to="/operation-logs" class="nav-item" :class="{ active: $route.path.startsWith('/operation-logs') }" @click="mobileMenuOpen = false">
+        <NuxtLink v-if="isMounted && isAdmin" to="/operation-logs" class="nav-item" :class="{ active: route.path.startsWith('/operation-logs') }" @click="mobileMenuOpen = false">
           <span class="nav-icon">📋</span>
           <span class="nav-text">操作日志</span>
         </NuxtLink>
@@ -303,6 +303,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { isAxiosError } from 'axios'
 import { useUserStore } from '~/stores/userStore'
 import { useEventStore } from '~/stores/eventStore'
 import { useCacheStore } from '~/stores/cache'
@@ -368,9 +369,9 @@ watch(userAvatarUrl, () => {
 	const settingsMsg = ref('')
 	const settingsMsgType = ref('success')
 	const globalToast = reactive({ visible: false, message: '', type: 'success' })
-	let globalToastTimer = null
+	let globalToastTimer: ReturnType<typeof setTimeout> | null = null
 
-	function showGlobalToast(message, type = 'success') {
+	function showGlobalToast(message: string, type = 'success') {
 	  globalToast.visible = true
 	  globalToast.message = message
 	  globalToast.type = type
@@ -423,7 +424,7 @@ const permissionDescription = computed(() => {
   return descriptions[userStore.userType] || ''
 })
 
-function handleAvatarUpdated(newUrl) {
+function handleAvatarUpdated(newUrl: string) {
   userStore.updateAvatar(newUrl || '')
   avatarLoadError.value = false
   if (newUrl) {
@@ -551,7 +552,7 @@ const changePassword = async () => {
       passwordMsgType.value = 'error'
     }
   } catch (error) {
-    passwordMsg.value = error.response?.data?.message || '密码修改失败，请稍后重试'
+    passwordMsg.value = (isAxiosError(error) && error.response?.data?.message) || '密码修改失败，请稍后重试'
     passwordMsgType.value = 'error'
   } finally {
     passwordSaving.value = false

@@ -320,7 +320,7 @@ export const useCacheStore = defineStore('cache', {
 
         localStorage.setItem('app_cache', JSON.stringify(cacheData))
       } catch (error) {
-        console.error('Cache persist failed:', error.message)
+        console.error('Cache persist failed:', error)
       }
     },
 
@@ -346,7 +346,7 @@ export const useCacheStore = defineStore('cache', {
           }
         })
       } catch (error) {
-        console.error('Cache restore failed:', error.message)
+        console.error('Cache restore failed:', error)
         localStorage.removeItem('app_cache')
       }
     },

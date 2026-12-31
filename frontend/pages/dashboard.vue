@@ -329,6 +329,7 @@
 </template>
 
 <script setup lang="ts">
+import { navigateTo } from '#imports'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useEventStore } from '~/stores/eventStore'
 

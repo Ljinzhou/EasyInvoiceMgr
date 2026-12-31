@@ -178,7 +178,7 @@
               class="check-btn"
               :disabled="checking"
               @click="checkUpdate"
-              v-if="updateState !== 'has_update' || updateState === 'error'"
+              v-if="updateState !== 'has_update'"
             >
               <span v-if="checking" class="btn-spinner"></span>
               {{ checking ? '检查中...' : '检查更新' }}

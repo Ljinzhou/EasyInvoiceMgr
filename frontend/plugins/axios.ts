@@ -1,6 +1,7 @@
 import axios from 'axios'
+import type { Plugin } from '#app'
 
-export default defineNuxtPlugin((nuxtApp) => {
+const setupApi: Plugin = (nuxtApp) => {
   const api = axios.create({
     baseURL: nuxtApp.$config.public.apiBase,
     timeout: 30000
@@ -43,6 +44,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   )
 
   nuxtApp.provide('api', api)
-})
+}
 
+export default defineNuxtPlugin(setupApi)
 export type ApiInstance = ReturnType<typeof axios.create>

@@ -14,6 +14,5 @@ export default defineNuxtConfig({
     public: {
       apiBase: process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:5000/api'
     }
-  },
-  nitro: {}
+  }
 })

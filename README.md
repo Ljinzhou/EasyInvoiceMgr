@@ -49,6 +49,19 @@
 
 依次拉起两个服务：后端 Flask `:5000`（新窗口，`debug=True` 自动重载；优先使用 conda 环境 `py311`，conda 不可用时自动回退 venv，首次自动安装依赖；数据库为本地 SQLite 文件，首次启动自动建库）→ 前端 Nuxt `:3000`（新窗口，HMR 热更新，首次自动 `pnpm install`）。关闭对应窗口即停止该服务。API 地址默认 `http://localhost:5000/api`，账号 `admin` / `admin`。
 
+### 本地验证
+
+前端统一使用 pnpm，依赖版本由 `frontend/pnpm-lock.yaml` 锁定。
+
+```powershell
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run typecheck
+pnpm run build
+```
+
+项目余额按总预算减去实际支出计算，负数表示超支。购买记录按开销计入，独立发票按价税合计计入。报销状态不会重复扣减余额。
+
 ## 部署指南
 
 ### 一键启动
