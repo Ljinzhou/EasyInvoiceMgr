@@ -215,7 +215,7 @@
           </div>
 
           <div class="modal-body">
-            <form @submit.prevent="saveRecord" class="purchase-form">
+            <form @submit.prevent="saveRecord" class="purchase-form" :inert="saving">
               <!-- 基本信息 -->
               <div class="form-section">
                 <div class="section-header-row">
@@ -348,7 +348,7 @@
                     <div v-for="(item, index) in receiptDrafts" :key="item.uid" class="file-grid-item">
                       <img
                         v-if="!item.is_pdf"
-                        :src="item.preview_url || item.file_url"
+                        :src="getFullImageUrl(item.preview_url || item.file_url)"
                         class="file-grid-thumb"
                         loading="lazy"
                         decoding="async"
@@ -380,7 +380,7 @@
                   <h3 class="section-title">发票信息</h3>
                   <span v-if="invoiceDrafts.length > 0" class="file-count-badge amber">{{ invoiceDrafts.length }} 份</span>
                   <label class="invoice-status-checkbox" :class="{ 'is-checked': form.cannot_invoice }">
-                    <input type="checkbox" v-model="form.cannot_invoice" @change="onCannotInvoiceChange" />
+                    <input type="checkbox" v-model="form.cannot_invoice" :disabled="invoiceBusy" @change="onCannotInvoiceChange" />
                     <span class="status-box">
                       <svg v-if="form.cannot_invoice" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
                     </span>
@@ -404,7 +404,7 @@
                       @dragleave="onInvoiceDragLeave"
                       @drop="onInvoiceDrop"
                     >
-                      <input ref="invoiceInput" type="file" accept=".pdf,image/*,.jpg,.jpeg,.png" multiple @change="handleInvoiceUpload" hidden />
+                      <input ref="invoiceInput" :disabled="invoiceBusy" type="file" accept=".pdf,image/*,.jpg,.jpeg,.png" multiple @change="handleInvoiceUpload" hidden />
                       <div v-if="invoiceDrafts.length === 0" class="upload-placeholder" @click="$refs.invoiceInput.click()">
                         <div class="upload-icon-circle amber">
                           <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
@@ -416,10 +416,10 @@
                         </div>
                       </div>
                       <div v-else class="file-grid">
-                        <div v-for="(item, index) in invoiceDrafts" :key="item.uid" class="file-grid-item">
+                        <div v-for="(item, index) in invoiceDrafts" :key="item.uid" class="file-grid-item" :class="{ selected: index === previewIndex }">
                           <img
                             v-if="!item.is_pdf"
-                            :src="item.preview_url || item.file_url"
+                            :src="getFullImageUrl(item.preview_url || item.file_url)"
                             class="file-grid-thumb"
                             loading="lazy"
                             decoding="async"
@@ -435,7 +435,7 @@
                             :class="'is-' + item.parse_status"
                           >{{ invoiceParseStatusText(item) }}</span>
                           <span class="file-grid-name" :title="item.original_filename">{{ item.original_filename || '发票文件' }}</span>
-                          <button type="button" class="file-grid-remove" @click.stop="removeInvoiceAt(index)" title="移除">
+                          <button type="button" class="file-grid-remove" @click.stop="removeInvoiceAt(index)" :disabled="invoiceBusy" title="移除">
                             <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                           </button>
                         </div>
@@ -445,41 +445,11 @@
                         </div>
                       </div>
                     </div>
-                    <p class="invoice-upload-tip">默认需要上传发票；如确实没有发票，可不传，保存后将记录为「无发票」。</p>
+                    <p class="invoice-upload-tip">可多选 PDF 或图片。逐张核对金额，移除和编辑将在保存后生效。</p>
 
-                    <!-- 多张发票逐张解析明细 -->
-                    <div v-if="invoiceDrafts.length > 0" class="invoice-parse-list">
-                      <div class="ipl-head">
-                        <span class="ipl-title">发票解析明细</span>
-                        <span class="ipl-summary">
-                          共 {{ invoiceSummary.count }} 张 · 已解析 {{ invoiceSummary.parsedCount }} 张<template v-if="invoiceSummary.totalAmount > 0"> · 合计 &yen;{{ formatAmount(invoiceSummary.totalAmount) }}</template>
-                        </span>
-                      </div>
-                      <div v-for="(item, index) in invoiceDrafts" :key="'parse-' + item.uid" class="ipl-row">
-                        <span class="ipl-index">{{ index + 1 }}</span>
-                        <div class="ipl-main">
-                          <div class="ipl-line-top">
-                            <span class="ipl-name" :title="item.original_filename">{{ item.original_filename || '发票文件' }}</span>
-                            <span class="ipl-status" :class="'is-' + (item.parse_status || 'pending')">{{ invoiceParseStatusText(item) }}</span>
-                          </div>
-                          <div class="ipl-line-meta">
-                            <span v-if="item.invoice_number">号码 {{ item.invoice_number }}</span>
-                            <span v-if="item.invoice_date">{{ item.invoice_date }}</span>
-                            <span v-if="item.item_name" class="ipl-item-name" :title="item.item_name">{{ item.item_name }}</span>
-                            <span v-if="Number(item.amount) > 0" class="ipl-amount">&yen;{{ formatAmount(item.amount) }}</span>
-                            <span v-if="item.parse_error" class="ipl-error" :title="item.parse_error">{{ item.parse_error }}</span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          class="ipl-parse-btn"
-                          :disabled="parsingInvoice"
-                          @click.stop="parseInvoiceFromUrl(index)"
-                        >
-                          {{ item.parse_status === 'parsed' ? '重新解析' : 'AI解析' }}
-                        </button>
-                      </div>
-                    </div>
+                    <InvoiceEditor v-if="invoiceDrafts.length" :items="invoiceDrafts" :selected="previewIndex"
+                      :busy="invoiceBusy" @select="setPreviewIndex" @remove="removeInvoiceAt"
+                      @change="editInvoice" @parse="parseInvoiceFromUrl" />
 
                     <!-- 发票预览区域（多张可在面板内切换） -->
                     <div v-if="invoiceDrafts.length > 0" class="invoice-details">
@@ -505,16 +475,7 @@
                               title="下一张"
                             >&rsaquo;</button>
                           </div>
-                          <button
-                            v-if="!parsingInvoice && !invoiceImageLoading"
-                            type="button"
-                            @click.stop="parseInvoiceFromUrl(previewIndex)"
-                            class="ai-parse-trigger"
-                          >
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                            {{ parseApplied ? '重新解析' : 'AI解析' }}
-                          </button>
-                          <span v-else-if="parsingInvoice" class="ai-parsing-badge">
+                          <span v-if="parsingInvoice" class="ai-parsing-badge">
                             <span class="btn-spinner-sm"></span>
                             解析中...
                           </span>
@@ -556,41 +517,11 @@
                         </div>
                       </div>
 
-                      <!-- 发票详情表单 -->
-                      <div class="invoice-fields-grid">
-                        <div class="form-group">
-                          <label>商品名称</label>
-                          <div class="input-shell">
-                            <input v-model="form.item_name_from_invoice" type="text" placeholder="自动提取或手动填写" />
-                          </div>
-                        </div>
-                        <div class="form-group">
-                          <label>发票号码</label>
-                          <div class="input-shell">
-                            <input v-model="form.invoice_number" type="text" placeholder="自动提取或手动填写" />
-                          </div>
-                        </div>
-                        <div class="form-group">
-                          <label>销售方税号</label>
-                          <div class="input-shell">
-                            <input v-model="form.invoice_tax_number" type="text" placeholder="自动提取或手动填写" />
-                          </div>
-                        </div>
-                        <div class="form-group">
-                          <label>价税合计（元）</label>
-                          <div class="input-shell">
-                            <span class="input-prefix">&yen;</span>
-                            <input v-model.number="form.total_amount" type="number" step="0.01" min="0" placeholder="0.00" class="has-prefix" />
-                          </div>
-                        </div>
-                        <div class="form-group">
-                          <label>开票时间</label>
-                          <div class="input-shell">
-                            <input v-model="form.invoice_date" type="date" />
-                          </div>
-                        </div>
-                      </div>
                     </div>
+                  </div>
+                  <div v-if="removedInvoices.length" class="removed-invoices" role="status">
+                    <span>已移除 {{ removedInvoices.length }} 张，保存后生效</span>
+                    <button type="button" :disabled="invoiceBusy" @click="undoInvoiceRemoval">撤销移除</button>
                   </div>
               </div>
 
@@ -634,9 +565,9 @@
               <!-- 操作按钮 -->
               <div class="form-actions">
                 <button type="button" @click="closeAddModal" class="cancel-btn">取消</button>
-                <button type="submit" class="submit-btn" :disabled="saving">
+                <button type="submit" class="submit-btn" :disabled="invoiceBusy || receiptUploading">
                   <span v-if="saving" class="btn-spinner-sm"></span>
-                  {{ saving ? '保存中...' : (editingRecord ? '保存修改' : '提交记录') }}
+                  {{ saving ? '保存中...' : invoiceBusy || receiptUploading ? '正在处理附件…' : (editingRecord ? '保存修改' : '提交记录') }}
                 </button>
               </div>
             </form>
@@ -870,7 +801,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import InvoiceEditor from '~/components/purchase/InvoiceEditor.vue'
+import { calculateFileMD5, collectUploads, invoiceSummary, removeDraft, toInvoiceEntry } from '~/utils/invoiceDrafts'
 import PurchaseStats from '~/components/purchase/PurchaseStats.vue'
 import { usePurchaseFilters } from '~/composables/usePurchaseFilters'
 import { useEventStore } from '~/stores/eventStore'
@@ -878,6 +811,7 @@ import { useEventStore } from '~/stores/eventStore'
 definePageMeta({ layout: 'default' })
 
 const { $api } = useNuxtApp()
+const apiBase = useRuntimeConfig().public.apiBase
 const route = useRoute()
 const router = useRouter()
 const eventStore = useEventStore()
@@ -906,8 +840,6 @@ const saving = ref(false)
 const parsingInvoice = ref(false)
 const showImageZoomModal = ref(false)
 const zoomImageUrl = ref('')
-const invoiceParseResult = ref(null)
-const parseApplied = ref(false)
 const imageLoadingError = ref(false)
 const invoiceImageLoading = ref(false)
 const aiParseError = ref('')
@@ -1000,6 +932,9 @@ const zoomImageRef = ref(null)
 // 多文件附件草稿（延迟上传）：购物凭证 / 发票都支持多个文件
 const receiptDrafts = ref([])
 const invoiceDrafts = ref([])
+const removedInvoices = ref([])
+const invoiceBusy = computed(() => saving.value || invoiceUploading.value || parsingInvoice.value)
+let draftSession = 0
 let _draftSeq = 0
 
 const createFileDraft = (overrides = {}) => {
@@ -1040,6 +975,11 @@ const revokeDraftBlobs = (drafts) => {
 }
 
 const clearDrafts = () => {
+  draftSession++
+  revokeDraftBlobs(removedInvoices.value.map(entry => entry.item))
+  removedInvoices.value = []
+  parsingInvoice.value = invoiceUploading.value = receiptUploading.value = false
+  invoiceImageLoading.value = false
   revokeDraftBlobs(receiptDrafts.value)
   revokeDraftBlobs(invoiceDrafts.value)
   receiptDrafts.value = []
@@ -1048,6 +988,8 @@ const clearDrafts = () => {
 }
 
 // 把「第一份文件」同步到 form 的旧单文件字段，复用原有 AI 解析/预览逻辑
+onBeforeUnmount(clearDrafts)
+
 const syncPrimaryFormFiles = () => {
   const firstReceipt = receiptDrafts.value[0]
   form.value.receipt_image_url = firstReceipt ? (firstReceipt.file_key || '') : ''
@@ -1069,45 +1011,26 @@ const syncPrimaryFormFiles = () => {
 
 const multiInvoice = computed(() => invoiceDrafts.value.length > 1)
 
-// 多张发票的逐张解析结果汇总（金额累加、号码/日期/税号取首个非空值）
-const invoiceSummary = computed(() => {
-  const items = invoiceDrafts.value
-  const amounts = items
-    .map(item => Number(item.amount))
-    .filter(value => Number.isFinite(value) && value > 0)
-  const dates = items.map(item => item.invoice_date).filter(Boolean).sort()
-  const numbers = items.map(item => item.invoice_number).filter(Boolean)
-  const taxNumbers = items.map(item => item.invoice_tax_number).filter(Boolean)
-  const names = items.map(item => item.item_name).filter(Boolean)
-  return {
-    count: items.length,
-    parsedCount: items.filter(item => item.parse_status === 'parsed').length,
-    totalAmount: Math.round(amounts.reduce((sum, value) => sum + value, 0) * 100) / 100,
-    numbers,
-    invoiceDate: dates[0] || '',
-    taxNumber: taxNumbers[0] || '',
-    itemName: names[0] || ''
-  }
-})
-
-/**
- * 把逐张发票的结果汇总回记录级字段：
- * 金额 = 所有发票合计；发票号/日期/税号/商品名取第一张有值的（旧单字段继续可用）。
- */
 const applyInvoiceSummaryToForm = () => {
-  const summary = invoiceSummary.value
-  if (!summary.count) return
-  if (summary.totalAmount > 0) {
-    form.value.total_amount = summary.totalAmount
-    form.value.amount = summary.totalAmount
-  }
-  if (summary.numbers.length) form.value.invoice_number = summary.numbers[0]
-  if (summary.invoiceDate) form.value.invoice_date = summary.invoiceDate
-  if (summary.taxNumber) form.value.invoice_tax_number = summary.taxNumber
-  if (summary.itemName) form.value.item_name_from_invoice = summary.itemName
+  const summary = invoiceSummary(invoiceDrafts.value)
+  Object.assign(form.value, {
+    total_amount: summary.total,
+    invoice_number: summary.invoice_number,
+    invoice_date: summary.invoice_date,
+    invoice_tax_number: summary.invoice_tax_number,
+    invoice_type: summary.invoice_type,
+    item_name_from_invoice: summary.item_name
+  })
+  if (summary.total !== null) form.value.amount = summary.total
+}
+
+const editInvoice = (index, patch) => {
+  Object.assign(invoiceDrafts.value[index], patch)
+  applyInvoiceSummaryToForm()
 }
 
 const invoiceParseStatusText = (item) => {
+  if (item.parse_status === 'manual') return '手动填写'
   if (item.parse_status === 'parsing') return '解析中'
   if (item.parse_status === 'parsed') return '已解析'
   if (item.parse_status === 'failed') return '解析失败'
@@ -1131,7 +1054,7 @@ function normalizeDetailFile(file) {
     file_key: file.file_key || '',
     preview_url: rawPreview ? getFullImageUrl(rawPreview) : '',
     file_url: rawFile ? getFullImageUrl(rawFile) : '',
-    download_url: file.download_url ? getFullImageUrl(file.download_url) : '',
+    download_url: file.download_url || '',
     original_filename: file.original_filename || '',
     is_pdf: isPdf,
     preview_is_image: previewIsImage,
@@ -1361,13 +1284,6 @@ watch(showImageZoomModal, (val) => {
       document.removeEventListener('keydown', showImageZoomModal._handler)
       delete showImageZoomModal._handler
     }
-  }
-})
-
-// 发票金额同步：当发票存在且有价税合计时，自动同步实际开销
-watch(() => form.value.total_amount, (newVal) => {
-  if (form.value.has_invoice && newVal && parseFloat(newVal) > 0) {
-    form.value.amount = parseFloat(newVal)
   }
 })
 
@@ -1663,12 +1579,12 @@ const editRecord = (record) => {
     download_url: file.download_url || '',
     is_pdf: Boolean(file.is_pdf),
     // 逐张发票的解析结果（老数据没有时回退到记录级字段）
-    invoice_number: file.invoice_number || (index === 0 ? record.invoice_number || '' : ''),
-    invoice_date: file.invoice_date || (index === 0 ? record.invoice_date || '' : ''),
-    invoice_tax_number: file.invoice_tax_number || (index === 0 ? record.invoice_tax_number || '' : ''),
-    invoice_type: file.invoice_type || '',
+    invoice_number: file.invoice_number || (invoiceSource.length === 1 ? record.invoice_number || '' : ''),
+    invoice_date: file.invoice_date || (invoiceSource.length === 1 ? record.invoice_date || '' : ''),
+    invoice_tax_number: file.invoice_tax_number || (invoiceSource.length === 1 ? record.invoice_tax_number || '' : ''),
+    invoice_type: file.invoice_type || (invoiceSource.length === 1 ? record.invoice_type || '' : ''),
     item_name: file.invoice_item_name || file.item_name || '',
-    amount: file.invoice_amount ?? file.amount ?? null,
+    amount: file.invoice_amount ?? file.amount ?? (invoiceSource.length === 1 ? record.total_amount || null : null),
     parse_status: file.parse_status || '',
     parse_error: file.parse_error || ''
   }))
@@ -1697,6 +1613,8 @@ const editRecord = (record) => {
     invoice_tax_number: record.invoice_tax_number || '',
     uploader_id: record.uploader_id || null
   }
+
+  applyInvoiceSummaryToForm()
 
   // 初始化上传人搜索状态
   selectedUploaderId.value = record.uploader_id || null
@@ -1781,11 +1699,11 @@ const transferRecord = async () => {
   }
 }
 
-const closeAddModal = () => {
+const closeAddModal = (saved = false) => {
+  if (saving.value && saved !== true) return
   showAddModal.value = false
   editingRecord.value = null
   resetForm()
-  clearDrafts()
   // 重置转移状态
   transferTargetEventId.value = ''
   transferError.value = ''
@@ -1917,8 +1835,6 @@ const resetForm = () => {
   selectedUploaderName.value = ''
   uploaderSearchText.value = ''
   uploaderSearchResults.value = []
-  invoiceParseResult.value = null
-  parseApplied.value = false
   aiParseError.value = ''
 }
 
@@ -1986,6 +1902,8 @@ function compressImageForPreview(file, maxWidth = 800, quality = 0.85) {
 }
 
 async function processReceiptFiles(fileList) {
+  if (saving.value || receiptUploading.value) return
+  const session = draftSession
   const files = Array.from(fileList || [])
   if (!files.length) return
   receiptUploading.value = true
@@ -2003,6 +1921,10 @@ async function processReceiptFiles(fileList) {
       try {
         fileMd5 = await calculateFileMD5(file)
       } catch (_) {}
+      if (session !== draftSession) {
+        URL.revokeObjectURL(blobUrl)
+        return
+      }
       receiptDrafts.value.push(createFileDraft({
         file,
         original_filename: file.name,
@@ -2022,12 +1944,16 @@ async function processReceiptFiles(fileList) {
   } catch (err) {
     showToast('文件处理失败，请重试', 'error')
   } finally {
-    setTimeout(() => { receiptUploadProgress.value = 0 }, 1200)
-    receiptUploading.value = false
+    if (session === draftSession) {
+      receiptUploadProgress.value = 0
+      receiptUploading.value = false
+    }
   }
 }
 
 async function processInvoiceFiles(fileList) {
+  if (invoiceBusy.value || form.value.cannot_invoice) return
+  const session = draftSession
   const files = Array.from(fileList || [])
   if (!files.length) return
   invoiceUploading.value = true
@@ -2053,6 +1979,12 @@ async function processInvoiceFiles(fileList) {
         fileMd5 = await calculateFileMD5(file)
       } catch (_) {}
 
+      if (session !== draftSession || (fileMd5 && invoiceDrafts.value.some(item => item.file_md5 === fileMd5))) {
+        if (blobUrl) URL.revokeObjectURL(blobUrl)
+        if (session !== draftSession) return
+        showToast(`「${file.name}」已在列表中，已跳过`, 'info')
+        continue
+      }
       const draft = createFileDraft({
         file,
         original_filename: file.name,
@@ -2075,7 +2007,11 @@ async function processInvoiceFiles(fileList) {
     const pdfDrafts = added.filter(item => item.is_pdf)
     if (pdfDrafts.length) {
       invoiceImageLoading.value = true
-      const results = await Promise.all(pdfDrafts.map(item => preparePdfPreview(item)))
+      const results = []
+      for (const item of pdfDrafts) {
+        results.push(await preparePdfPreview(item))
+        if (session !== draftSession) return
+      }
       invoiceImageLoading.value = false
 
       // 与其他记录重复的发票直接移出草稿，不入库
@@ -2095,12 +2031,12 @@ async function processInvoiceFiles(fileList) {
       }
     }
 
+    const firstNew = added.find(item => !item.removed)
+    if (firstNew) setPreviewIndex(invoiceDrafts.value.indexOf(firstNew))
     syncPrimaryFormFiles()
     invoiceUploadProgress.value = 100
 
     imageLoadingError.value = false
-    invoiceParseResult.value = null
-    parseApplied.value = false
     aiParseError.value = ''
 
     // 逐张自动解析本次新增的发票（已有发票不重复解析）
@@ -2111,8 +2047,11 @@ async function processInvoiceFiles(fileList) {
   } catch (err) {
     showToast('文件处理失败，请重试', 'error')
   } finally {
-    setTimeout(() => { invoiceUploadProgress.value = 0 }, 1200)
-    invoiceUploading.value = false
+    if (session === draftSession) {
+      invoiceUploadProgress.value = 0
+      invoiceUploading.value = false
+      invoiceImageLoading.value = false
+    }
   }
 }
 
@@ -2129,97 +2068,6 @@ const handleReceiptUpload = async (e) => {
   if (!files.length) return
   e.target.value = ''
   await processReceiptFiles(files)
-}
-
-const calculateFileMD5 = (file) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      try {
-        const buffer = new Uint8Array(e.target.result)
-        // 纯 JS 实现的 MD5
-        function md5cycle(x, k) {
-          let a = x[0], b = x[1], c = x[2], d = x[3]
-          a = ff(a, b, c, d, k[0], 7, -680876936); d = ff(d, a, b, c, k[1], 12, -389564586)
-          c = ff(c, d, a, b, k[2], 17, 606105819); b = ff(b, c, d, a, k[3], 22, -1044525330)
-          a = ff(a, b, c, d, k[4], 7, -176418897); d = ff(d, a, b, c, k[5], 12, 1200080426)
-          c = ff(c, d, a, b, k[6], 17, -1473231341); b = ff(b, c, d, a, k[7], 22, -45705983)
-          a = ff(a, b, c, d, k[8], 7, 1770035416); d = ff(d, a, b, c, k[9], 12, -1958414417)
-          c = ff(c, d, a, b, k[10], 17, -42063); b = ff(b, c, d, a, k[11], 22, -1990404162)
-          a = ff(a, b, c, d, k[12], 7, 1804603682); d = ff(d, a, b, c, k[13], 12, -40341101)
-          c = ff(c, d, a, b, k[14], 17, -1502002290); b = ff(b, c, d, a, k[15], 22, 1236535329)
-          a = gg(a, b, c, d, k[1], 5, -165796510); d = gg(d, a, b, c, k[6], 9, -1069501632)
-          c = gg(c, d, a, b, k[11], 14, 643717713); b = gg(b, c, d, a, k[0], 20, -373897302)
-          a = gg(a, b, c, d, k[5], 5, -701558691); d = gg(d, a, b, c, k[10], 9, 38016083)
-          c = gg(c, d, a, b, k[15], 14, -660478335); b = gg(b, c, d, a, k[4], 20, -405537848)
-          a = gg(a, b, c, d, k[9], 5, 568446438); d = gg(d, a, b, c, k[14], 9, -1019803690)
-          c = gg(c, d, a, b, k[3], 14, -187363961); b = gg(b, c, d, a, k[8], 20, 1163531501)
-          a = gg(a, b, c, d, k[13], 5, -1444681467); d = gg(d, a, b, c, k[2], 9, -51403784)
-          c = gg(c, d, a, b, k[7], 14, 1735328473); b = gg(b, c, d, a, k[12], 20, -1926607734)
-          a = hh(a, b, c, d, k[5], 4, -378558); d = hh(d, a, b, c, k[8], 11, -2022574463)
-          c = hh(c, d, a, b, k[11], 16, 1839030562); b = hh(b, c, d, a, k[14], 23, -35309556)
-          a = hh(a, b, c, d, k[1], 4, -1530992060); d = hh(d, a, b, c, k[4], 11, 1272893353)
-          c = hh(c, d, a, b, k[7], 16, -155497632); b = hh(b, c, d, a, k[10], 23, -1094730640)
-          a = hh(a, b, c, d, k[13], 4, 681279174); d = hh(d, a, b, c, k[0], 11, -358537222)
-          c = hh(c, d, a, b, k[3], 16, -722521979); b = hh(b, c, d, a, k[6], 23, 76029189)
-          a = hh(a, b, c, d, k[9], 4, -640364487); d = hh(d, a, b, c, k[12], 11, -421815835)
-          c = hh(c, d, a, b, k[15], 16, 530742520); b = hh(b, c, d, a, k[2], 23, -995338651)
-          a = ii(a, b, c, d, k[0], 6, -198630844); d = ii(d, a, b, c, k[7], 10, 1126891415)
-          c = ii(c, d, a, b, k[14], 15, -1416354905); b = ii(b, c, d, a, k[5], 21, -57434055)
-          a = ii(a, b, c, d, k[12], 6, 1700485571); d = ii(d, a, b, c, k[3], 10, -1894986606)
-          c = ii(c, d, a, b, k[10], 15, -1051523); b = ii(b, c, d, a, k[1], 21, -2054922799)
-          a = ii(a, b, c, d, k[8], 6, 1873313359); d = ii(d, a, b, c, k[15], 10, -30611744)
-          c = ii(c, d, a, b, k[6], 15, -1560198380); b = ii(b, c, d, a, k[13], 21, 1309151649)
-          a = ii(a, b, c, d, k[4], 6, -145523070); d = ii(d, a, b, c, k[11], 10, -1120210379)
-          c = ii(c, d, a, b, k[2], 15, 718787259); b = ii(b, c, d, a, k[9], 21, -343485551)
-          x[0] = add32(a, x[0]); x[1] = add32(b, x[1]); x[2] = add32(c, x[2]); x[3] = add32(d, x[3])
-        }
-        function cmn(q, a, b, x, s, t) { a = add32(add32(a, q), add32(x, t)); return add32((a << s) | (a >>> (32 - s)), b) }
-        function ff(a, b, c, d, x, s, t) { return cmn((b & c) | ((~b) & d), a, b, x, s, t) }
-        function gg(a, b, c, d, x, s, t) { return cmn((b & d) | (c & (~d)), a, b, x, s, t) }
-        function hh(a, b, c, d, x, s, t) { return cmn(b ^ c ^ d, a, b, x, s, t) }
-        function ii(a, b, c, d, x, s, t) { return cmn(c ^ (b | (~d)), a, b, x, s, t) }
-        function md51(s) {
-          const n = s.length, state = [1732584193, -271733879, -1732584194, 271733878]
-          let i
-          for (i = 64; i <= n; i += 64) md5cycle(state, md5blk(s.subarray(i - 64, i)))
-          s = s.subarray(i - 64)
-          const tail = new Uint8Array(64)
-          tail.set(s)
-          tail[s.length] = 0x80
-          if (s.length < 56) {
-            tail[56] = (n * 8) & 0xff; tail[57] = (n >>> 3) & 0xff; tail[58] = (n >>> 11) & 0xff; tail[59] = (n >>> 19) & 0xff
-            tail[60] = (n * 8) >>> 24; tail[61] = 0; tail[62] = 0; tail[63] = 0
-          } else {
-            md5cycle(state, md5blk(tail))
-            tail.fill(0)
-            tail[56] = (n * 8) & 0xff; tail[57] = (n >>> 3) & 0xff; tail[58] = (n >>> 11) & 0xff; tail[59] = (n >>> 19) & 0xff
-            tail[60] = (n * 8) >>> 24
-          }
-          md5cycle(state, md5blk(tail))
-          return state
-        }
-        function md5blk(s) {
-          const blks = new Int32Array(16)
-          for (let i = 0; i < 16; i++) blks[i] = s[i * 4] | (s[i * 4 + 1] << 8) | (s[i * 4 + 2] << 16) | (s[i * 4 + 3] << 24)
-          return blks
-        }
-        function add32(a, b) { return (a + b) & 0xFFFFFFFF }
-        function rhex(n) {
-          const hc = '0123456789abcdef'
-          let s = ''
-          for (let j = 0; j < 4; j++) s += hc.charAt((n >> (j * 8 + 4)) & 0x0f) + hc.charAt((n >> (j * 8)) & 0x0f)
-          return s
-        }
-        const x = md51(buffer)
-        resolve(rhex(x[0]) + rhex(x[1]) + rhex(x[2]) + rhex(x[3]))
-      } catch (error) {
-        reject(error)
-      }
-    }
-    reader.onerror = () => reject(reader.error)
-    reader.readAsArrayBuffer(file)
-  })
 }
 
 /**
@@ -2294,16 +2142,31 @@ const removeReceiptAt = (index) => {
 }
 
 const removeInvoiceAt = (index) => {
-  const [removed] = invoiceDrafts.value.splice(index, 1)
-  if (removed?.blob_url) URL.revokeObjectURL(removed.blob_url)
-  invoiceParseResult.value = null
-  parseApplied.value = false
-  aiParseError.value = ''
-  if (previewIndex.value >= invoiceDrafts.value.length) {
-    previewIndex.value = Math.max(0, invoiceDrafts.value.length - 1)
-  }
+  if (invoiceBusy.value || !invoiceDrafts.value[index]) return
+  const { removed, selected } = removeDraft(invoiceDrafts.value, index, previewIndex.value)
+  removedInvoices.value.push({ item: removed, index })
+  previewIndex.value = selected
   imageLoadingError.value = false
-  // 剩余发票重新汇总，避免记录金额/发票号停留在已移除的那张上
+  aiParseError.value = ''
+  applyInvoiceSummaryToForm()
+  syncPrimaryFormFiles()
+}
+
+const undoInvoiceRemoval = () => {
+  const last = removedInvoices.value.at(-1)
+  if (!last || invoiceBusy.value) return
+  if (invoiceDrafts.value.some(row => (row.file_md5 && row.file_md5 === last.item.file_md5) ||
+      (row.file_key && row.file_key === last.item.file_key))) {
+    showToast('该文件已重新添加', 'info')
+    removedInvoices.value.pop()
+    revokeDraftBlobs([last.item])
+    return
+  }
+  removedInvoices.value.pop()
+  form.value.cannot_invoice = false
+  const index = Math.min(last.index, invoiceDrafts.value.length)
+  invoiceDrafts.value.splice(index, 0, last.item)
+  setPreviewIndex(index)
   applyInvoiceSummaryToForm()
   syncPrimaryFormFiles()
 }
@@ -2333,49 +2196,41 @@ const selectInvoiceDraft = (index) => {
   openInvoiceDraft(index)
 }
 
-const downloadDraftFile = (item) => {
+async function downloadDraftFile(item) {
   if (!item) return
-  if (item.download_url) {
-    window.open(item.download_url, '_blank')
-    return
+  try {
+    let blob = item.file
+    if (!blob && item.download_url) {
+      // 附件接口需要登录态，使用统一的 Axios 拦截器携带令牌。
+      const path = item.download_url.replace(/^\/api\//, '/')
+      if (!/^\/records\/\d+\/files\/\d+\/download$/.test(path)) throw new Error('无效的附件地址')
+      const response = await $api.get(path, { responseType: 'blob' })
+      blob = response.data
+    }
+    if (blob) {
+      const { saveAs } = await import('file-saver')
+      saveAs(blob, item.original_filename || '发票.pdf')
+    } else if (item.file_url) {
+      window.open(getFullImageUrl(item.file_url), '_blank', 'noopener')
+    }
+  } catch {
+    showToast('附件下载失败，请重试', 'error')
   }
-  if (item.file && !item.file_key) {
-    showToast('文件将在提交后上传，可先保存记录', 'info')
-    return
-  }
-  const url = item.preview_url || item.file_url || item.blob_url
-  if (url) window.open(url, '_blank')
 }
 
 const openDetailFile = (file) => {
   if (!file) return
-  if (file.is_pdf) {
-    const target = file.download_url || file.file_url
-    if (target) window.open(target, '_blank')
-    return
-  }
+  if (file.is_pdf) return downloadDraftFile(file)
   const target = file.preview_url || file.file_url
   if (target) showImageModal(target)
 }
 
 const onCannotInvoiceChange = () => {
+  if (invoiceBusy.value) return
   if (form.value.cannot_invoice) {
-    // 无法开票：清空所有发票附件及发票信息
-    revokeDraftBlobs(invoiceDrafts.value)
-    invoiceDrafts.value = []
-    form.value.invoice_file_key = ''
-    form.value.invoice_preview_key = ''
-    form.value.invoice_original_filename = ''
-    form.value.invoice_md5 = ''
-    form.value._preview_display_url = ''
-    form.value._is_pdf = false
-    form.value.has_invoice = false
-    invoiceParseResult.value = null
-    parseApplied.value = false
-    aiParseError.value = ''
-  } else {
-    syncPrimaryFormFiles()
+    while (invoiceDrafts.value.length) removeInvoiceAt(invoiceDrafts.value.length - 1)
   }
+  syncPrimaryFormFiles()
 }
 
 const showImageModal = (imageUrl) => {
@@ -2396,17 +2251,7 @@ const getFullImageUrl = (url) => {
     return url
   }
 
-  // 如果是相对路径，根据当前环境确定基础URL
-  const isDev = window.location.hostname === 'localhost' ||
-                window.location.hostname === '127.0.0.1' ||
-                window.location.hostname === '::1'
-
-  const apiBase = isDev
-    ? 'http://localhost:5000'
-    : `${window.location.protocol}//${window.location.hostname}${window.location.port ? ':' + window.location.port : ''}`
-
-  const cleanPath = url.startsWith('/') ? url : `/${url}`
-  return `${apiBase}${cleanPath}`
+  return new URL(url.startsWith('/') ? url : '/' + url, new URL(apiBase, window.location.origin)).href
 }
 
 const onInvoiceImageLoad = () => {
@@ -2445,215 +2290,94 @@ const retryLoadImage = () => {
 /**
  * 解析单张本地发票（上传到 /parse-image），结果写到该草稿上（多张发票时逐张保存）。
  */
-const parseInvoiceDraftFile = async (item) => {
-  if (!item?.file) return
-
+async function parseDraft(item) {
   item.parse_status = 'parsing'
   item.parse_error = ''
-
   try {
-    const token = localStorage.getItem('token')
-    const formData = new FormData()
-    // 直接发原文件：PDF 由服务端 PyMuPDF 渲染（自带中文兜底字体），
-    // 不能用浏览器渲染结果，否则未嵌入字体的票据会丢字。
-    formData.append('file', item.file, item.original_filename || item.file.name)
-
-    const { data } = await $api.post('/parse-image', formData, {
-      headers: { Authorization: `Bearer ${token}` },
-      timeout: 120000
-    })
-
-    const info = data?.data?.parsed_info
-    if (data?.code === 200 && info) {
-      item.invoice_number = info.invoice_number || ''
-      item.invoice_date = info.date || ''
-      item.invoice_tax_number = info.invoice_tax_number || ''
-      item.invoice_type = info.invoice_type || ''
-      item.item_name = info.item_name || ''
-      item.amount = info.amount ? Number(info.amount) : null
-      item.parse_status = 'parsed'
-      item.parse_error = ''
+    let response
+    if (item.file) {
+      const body = new FormData()
+      body.append('file', item.file)
+      response = await $api.post('/parse-image', body, { timeout: 120000 })
     } else {
-      item.parse_status = 'failed'
-      item.parse_error = data?.data?.ai_parse_error || data?.message || 'AI 未返回解析结果'
+      response = await $api.post(`/records/${editingRecord.value.record_id}/re-parse-invoice`,
+        { file_id: item.file_id || undefined, preview_only: true }, { timeout: 120000 })
     }
-  } catch (err) {
-    console.error('发票解析失败:', err.message)
+    const result = response.data
+    const info = result?.data?.parsed_info
+    if (result.code !== 200 || !info) {
+      throw new Error(result?.data?.ai_parse_error || result.message || '未识别出发票信息')
+    }
+    // 未识别出的字段保留原值，避免重新解析抹掉已核对的信息。
+    for (const key of ['invoice_number', 'invoice_tax_number', 'invoice_type', 'item_name']) {
+      if (info[key]) item[key] = info[key]
+    }
+    if (info.date || info.invoice_date) item.invoice_date = info.date || info.invoice_date
+    if (Number(info.amount) > 0) item.amount = Number(info.amount)
+    item.parse_status = 'parsed'
+  } catch (error) {
     item.parse_status = 'failed'
-    item.parse_error = err.response?.data?.message || '解析请求失败'
+    item.parse_error = error.response?.data?.message || error.message || '解析失败'
   }
 }
 
-/**
- * 逐张解析本次新增的本地发票（默认解析全部待解析项）。
- */
-const autoParseLocalInvoice = async (drafts = null) => {
-  const targets = (drafts || invoiceDrafts.value).filter(item => item.file)
-  if (!targets.length) return
-
+async function autoParseLocalInvoice(items) {
+  const session = draftSession
   parsingInvoice.value = true
-  invoiceParseResult.value = null
-  parseApplied.value = false
-  aiParseError.value = ''
-
   try {
-    for (const item of targets) {
-      await parseInvoiceDraftFile(item)
+    for (const item of items) {
+      await parseDraft(item)
+      if (session !== draftSession) return
     }
     applyInvoiceSummaryToForm()
     syncPrimaryFormFiles()
-
-    const failed = targets.filter(item => item.parse_status === 'failed')
+    const failed = items.filter(item => item.parse_status === 'failed')
     if (failed.length) {
-      aiParseError.value = failed[0].parse_error || `${failed.length} 张发票解析失败，请手动填写`
+      setPreviewIndex(invoiceDrafts.value.indexOf(failed[0]))
+      showToast(`${failed.length} 张未能解析，请手动填写或重试`, 'error')
     } else {
-      parseApplied.value = true
-      showToast(targets.length > 1 ? `${targets.length} 张发票解析完成` : '发票解析完成', 'success')
+      showToast('解析完成，请核对每张发票后保存', 'success')
     }
   } finally {
-    parsingInvoice.value = false
+    if (session === draftSession) parsingInvoice.value = false
   }
 }
 
-const parseInvoiceFromUrl = async (draftIndex = 0) => {
-  const draft = invoiceDrafts.value[draftIndex]
-  if (!draft) {
-    showToast('请先上传发票文件', 'error')
-    return
-  }
-
-  // 本地新文件：只解析这一张
-  if (draft.file) {
-    await autoParseLocalInvoice([draft])
-    return
-  }
-
-  parsingInvoice.value = true
-  invoiceParseResult.value = null
-  parseApplied.value = false
-
-  try {
-    const token = localStorage.getItem('token')
-    let response
-
-    if (editingRecord.value) {
-      response = await $api.post(
-        `/records/${editingRecord.value.record_id}/re-parse-invoice`,
-        { file_id: draft.file_id || undefined },
-        { headers: { Authorization: `Bearer ${token}` }, timeout: 120000 }
-      )
-    } else {
-      showToast('发票信息已在上传时自动解析，请查看上方表单', 'info')
-      parsingInvoice.value = false
-      return
-    }
-
-    if (response.data.code === 200 && response.data.data?.parsed_info) {
-      const info = response.data.data.parsed_info
-
-      draft.invoice_number = info.invoice_number || ''
-      draft.invoice_date = info.date || ''
-      draft.invoice_tax_number = info.invoice_tax_number || ''
-      draft.invoice_type = info.invoice_type || ''
-      draft.item_name = info.item_name || ''
-      draft.amount = info.amount ? Number(info.amount) : null
-      draft.parse_status = 'parsed'
-      draft.parse_error = ''
-
-      invoiceParseResult.value = {
-        item_name: info.item_name || '',
-        invoice_number: info.invoice_number || '',
-        invoice_tax_number: info.invoice_tax_number || '',
-        amount: info.amount ? String(info.amount) : '',
-        date: info.date || '',
-        invoice_type: info.invoice_type || ''
-      }
-
-      applyInvoiceSummaryToForm()
-      if (draftIndex === 0) syncPrimaryFormFiles()
-
-      parseApplied.value = true
-      showToast('发票重新解析完成', 'success')
-      await ensureInvoicePreview(editingRecord.value, true)
-    } else {
-      draft.parse_status = 'failed'
-      draft.parse_error = response.data?.data?.ai_parse_error || response.data.message || '解析失败'
-      showToast(draft.parse_error, 'error')
-    }
-  } catch (err) {
-    console.error('解析失败:', err.message)
-    const msg = err.response?.data?.data?.ai_parse_error || err.response?.data?.message || '解析失败，请重试'
-    draft.parse_status = 'failed'
-    draft.parse_error = msg
-    showToast(msg, 'error')
-    await ensureInvoicePreview(editingRecord.value, true)
-  } finally {
-    parsingInvoice.value = false
-  }
+async function parseInvoiceFromUrl(index) {
+  const item = invoiceDrafts.value[index]
+  if (!item || invoiceBusy.value) return
+  if (item.parse_status === 'manual' && !confirm('重新解析可能覆盖手动填写的内容，是否继续？')) return
+  await autoParseLocalInvoice([item])
 }
 
-/**
- * 发票解析接口异常时的兜底：只上传文件，保证发票文件与预览图仍然落盘。
- */
-const uploadInvoiceFileOnly = async (item, token) => {
-  try {
-    const formData = new FormData()
-    formData.append('file', item.file)
-    const res = await $api.post('/upload-file', formData, {
-      headers: { Authorization: `Bearer ${token}` },
-      timeout: 120000
-    })
-    if (res.data.code !== 200) {
-      console.error('发票兜底上传失败:', res.data.message)
-      return null
-    }
-    const d = res.data.data
-    return {
-      file_key: d.file_key || d.image_url,
-      preview_key: d.preview_key || '',
-      original_filename: item.original_filename || item.file.name,
-      file_md5: d.file_md5 || item.file_md5 || ''
-    }
-  } catch (e) {
-    console.error('发票兜底上传异常:', e?.message || e)
-    return null
+async function uploadAttachment(file) {
+  const body = new FormData()
+  body.append('file', file)
+  const { data } = await $api.post('/upload-file', body, { timeout: 120000 })
+  if (data.code !== 200 || !data.data?.file_key) {
+    throw new Error(`「${file.name}」上传失败，请重试`)
   }
-}
-
-/**
- * 汇总单张发票要落库的字段：草稿里的解析结果优先，服务端返回的解析结果兜底。
- */
-const invoiceEntryFields = (item, parsedInfo = null) => {
-  const info = parsedInfo || {}
-  const number = item.invoice_number || info.invoice_number || ''
-  const amountRaw = item.amount ?? info.amount ?? null
-  const amount = amountRaw === null || amountRaw === '' ? null : Number(amountRaw)
-  const hasAmount = Number.isFinite(amount) && amount > 0
-  const parseStatus = item.parse_status || (number || hasAmount ? 'parsed' : 'pending')
-  return {
-    invoice_number: number,
-    invoice_date: item.invoice_date || info.date || '',
-    invoice_tax_number: item.invoice_tax_number || info.invoice_tax_number || '',
-    invoice_type: item.invoice_type || info.invoice_type || '',
-    item_name: item.item_name || info.item_name || '',
-    amount: hasAmount ? amount : null,
-    parse_status: parseStatus,
-    parse_error: item.parse_error || ''
-  }
+  const { file_key, preview_key, file_md5 } = data.data
+  return { file_key, preview_key, file_md5 }
 }
 
 const saveRecord = async () => {
-  // 验证：至少一张购物凭证（本地草稿或已有服务器文件）
+  if (invoiceBusy.value || receiptUploading.value) return
   if (!receiptDrafts.value.length) {
     alert('请至少上传一张购物凭证图片')
     return
   }
-
+  const invalid = invoiceSummary(invoiceDrafts.value).invalid
+  if (invalid !== -1) {
+    setPreviewIndex(invalid)
+    showToast(`请核对第 ${invalid + 1} 张发票金额，应大于零且最多两位小数`, 'error')
+    return
+  }
   saving.value = true
   aiParseError.value = ''
-
   try {
     const token = localStorage.getItem('token')
+    applyInvoiceSummaryToForm()
     const payload = { ...form.value }
 
     // 编辑模式下，管理员选择新上传人时包含uploader_id
@@ -2661,160 +2385,13 @@ const saveRecord = async () => {
       payload.uploader_id = selectedUploaderId.value
     }
 
-    // === 步骤1: 逐个上传购物凭证，汇总成数组 ===
-    const receiptFiles = []
-    for (const item of receiptDrafts.value) {
-      if (item.file) {
-        const receiptForm = new FormData()
-        receiptForm.append('file', item.file)
-        const receiptRes = await $api.post('/upload-file', receiptForm, {
-          headers: { Authorization: `Bearer ${token}` },
-          timeout: 60000
-        })
-        if (receiptRes.data.code !== 200) {
-          throw new Error(receiptRes.data.message || '购物凭证上传失败')
-        }
-        const d = receiptRes.data.data
-        receiptFiles.push({
-          file_key: d.file_key || d.image_url,
-          preview_key: d.preview_key || '',
-          original_filename: item.original_filename || item.file.name,
-          file_md5: d.file_md5 || item.file_md5 || ''
-        })
-      } else if (item.file_key) {
-        receiptFiles.push({
-          file_key: item.file_key,
-          preview_key: item.preview_key || '',
-          original_filename: item.original_filename || '',
-          file_md5: item.file_md5 || ''
-        })
-      }
-    }
-    if (!receiptFiles.length) {
-      throw new Error('请至少上传一张购物凭证图片')
-    }
+    payload.receipt_files = await collectUploads(receiptDrafts.value, uploadAttachment)
+    payload.invoice_files = await collectUploads(invoiceDrafts.value, uploadAttachment, toInvoiceEntry)
+    payload.has_invoice = payload.invoice_files.length > 0
+    // 写接口从附件数组同步旧字段，避免把上一张已删除的发票带回去。
+    for (const key of ['invoice_file_key', 'invoice_preview_key', 'invoice_original_filename',
+      'invoice_md5', 'receipt_image_url', 'receipt_image_name', 'receipt_file_md5']) delete payload[key]
 
-    // === 步骤2: 逐个上传发票文件（每张发票各自保存解析结果） ===
-    const invoiceFiles = []
-    if (!payload.cannot_invoice) {
-      for (const item of invoiceDrafts.value) {
-        // PDF 选文件时已上传换过预览图（item.file_key），保存时直接复用，不重复上传
-        if (item.file && !item.file_key) {
-          const invoiceForm = new FormData()
-          invoiceForm.append('file', item.file)
-          // 选文件时已解析过：保存阶段只落盘，不重复调用 AI
-          if (item.parse_status === 'parsed') {
-            invoiceForm.append('skip_ai', '1')
-          }
-
-          let invoiceRes
-          try {
-            invoiceRes = await $api.post('/parse-invoice', invoiceForm, {
-              headers: { Authorization: `Bearer ${token}` },
-              timeout: 120000
-            })
-          } catch (invErr) {
-            if (invErr.response?.status === 409) {
-              const d = invErr.response.data?.data || {}
-              showToast(`检测到重复发票，已由 ${d.original_uploader || '其他用户'} 上传过`, 'error', 4000)
-              saving.value = false
-              return
-            }
-            // AI 解析接口异常时回退为普通上传，确保发票文件本身不丢失
-            console.error('发票解析接口失败，回退为普通上传:', invErr.message)
-            const fallbackData = await uploadInvoiceFileOnly(item, token)
-            if (fallbackData) {
-              invoiceFiles.push({ ...fallbackData, ...invoiceEntryFields(item) })
-            } else {
-              aiParseError.value = '发票保存失败，请重试或手动填写信息'
-            }
-            continue
-          }
-
-          if (invoiceRes.data.code === 409) {
-            const d = invoiceRes.data.data || {}
-            showToast(`检测到重复发票，已由 ${d.original_uploader || '其他用户'} 上传过`, 'error', 4000)
-            saving.value = false
-            return
-          }
-          if (invoiceRes.data.code !== 200) {
-            // 接口未按预期保存文件时，同样回退普通上传
-            const fallbackData = await uploadInvoiceFileOnly(item, token)
-            if (fallbackData) {
-              invoiceFiles.push({ ...fallbackData, ...invoiceEntryFields(item) })
-            } else {
-              aiParseError.value = '发票保存失败，请重试或手动填写信息'
-            }
-            continue
-          }
-
-          const d = invoiceRes.data.data || {}
-          invoiceFiles.push({
-            file_key: d.file_key,
-            preview_key: d.preview_key || '',
-            original_filename: item.original_filename || item.file.name,
-            file_md5: d.file_md5 || item.file_md5 || '',
-            ...invoiceEntryFields(item, d.parsed_info)
-          })
-
-          if (d.ai_parse_error) {
-            aiParseError.value = `有发票未能解析：${d.ai_parse_error}`
-          }
-        } else if (item.file_key) {
-          invoiceFiles.push({
-            file_key: item.file_key,
-            preview_key: item.preview_key || '',
-            original_filename: item.original_filename || '',
-            file_md5: item.file_md5 || '',
-            ...invoiceEntryFields(item)
-          })
-        }
-      }
-    }
-
-    // === 步骤3: 组装多文件数组，并同步旧单文件字段（兼容导出/单文件逻辑） ===
-    payload.receipt_files = receiptFiles
-    payload.invoice_files = invoiceFiles
-    payload.cannot_invoice = Boolean(payload.cannot_invoice)
-    payload.has_invoice = !payload.cannot_invoice && invoiceFiles.length > 0
-
-    // 多张发票：金额合计写回记录金额；号码/日期/税号取第一张有值的
-    if (payload.has_invoice) {
-      const firstFilled = (key) => invoiceFiles
-        .map(item => item[key])
-        .find(value => value !== undefined && value !== null && value !== '')
-      const invoiceAmounts = invoiceFiles
-        .map(item => Number(item.amount))
-        .filter(value => Number.isFinite(value) && value > 0)
-      const invoiceTotal = Math.round(invoiceAmounts.reduce((sum, value) => sum + value, 0) * 100) / 100
-
-      if (invoiceTotal > 0) {
-        payload.total_amount = invoiceTotal
-        payload.amount = invoiceTotal
-      }
-      const number = firstFilled('invoice_number')
-      const invoiceDate = firstFilled('invoice_date')
-      const taxNumber = firstFilled('invoice_tax_number')
-      if (number) payload.invoice_number = number
-      if (invoiceDate) payload.invoice_date = invoiceDate
-      if (taxNumber) payload.invoice_tax_number = taxNumber
-    }
-
-    payload.receipt_image_url = receiptFiles[0].file_key
-    payload.receipt_image_name = receiptFiles[0].original_filename
-    payload.receipt_file_md5 = receiptFiles[0].file_md5 || ''
-
-    const firstInvoice = invoiceFiles[0]
-    payload.invoice_file_key = firstInvoice ? firstInvoice.file_key : ''
-    payload.invoice_preview_key = firstInvoice ? (firstInvoice.preview_key || '') : ''
-    payload.invoice_original_filename = firstInvoice ? firstInvoice.original_filename : ''
-    payload.invoice_md5 = firstInvoice ? (firstInvoice.file_md5 || '') : ''
-    if (firstInvoice) {
-      payload._preview_display_url = form.value._preview_display_url || ''
-      payload._is_pdf = form.value._is_pdf || false
-    }
-
-    // === 步骤4: 提交表单数据 ===
     delete payload._preview_display_url
     delete payload._is_pdf
 
@@ -2836,7 +2413,7 @@ const saveRecord = async () => {
     }
 
     if (response.data.code === 200 || response.data.code === 201) {
-      closeAddModal()
+      closeAddModal(true)
       await loadRecords()
       eventStore.refreshAfterMutation(Number(eventId.value))
       showToast('记录保存成功', 'success')
@@ -2845,7 +2422,7 @@ const saveRecord = async () => {
     }
   } catch (error) {
     console.error('保存失败:', error.message)
-    alert(error.message || '保存失败，请重试')
+    alert(error.response?.data?.message || error.message || '保存失败，请重试')
   } finally {
     saving.value = false
   }
@@ -4332,11 +3909,6 @@ const formatMoney = (val) => {
   display: inline-block;
 }
 
-/* ========== 发票字段网格 ========== */
-.invoice-fields-grid {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;
-}
-
 /* ========== AI 错误提示条 ========== */
 .ai-error-banner {
   display: flex; align-items: center; gap: 10px;
@@ -4639,54 +4211,10 @@ const formatMoney = (val) => {
 .file-grid-status.is-parsing { background: rgba(245, 158, 11, .95); }
 .file-grid-status.is-pending { background: rgba(148, 163, 184, .95); }
 
-/* ============ 多张发票逐张解析明细 ============ */
-.invoice-parse-list {
-  margin-top: 10px; border: 1px solid #f1f5f9; border-radius: 10px;
-  background: #fcfcfd; overflow: hidden;
-}
-.ipl-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 8px 12px; background: #f8fafc; border-bottom: 1px solid #f1f5f9;
-}
-.ipl-title { font-size: 12px; font-weight: 700; color: #475569; }
-.ipl-summary { font-size: 11px; color: #94a3b8; }
-.ipl-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 12px; border-top: 1px solid #f8fafc;
-}
-.ipl-head + .ipl-row { border-top: none; }
-.ipl-index {
-  flex: none; width: 18px; height: 18px; border-radius: 50%;
-  background: #fef3c7; color: #b45309; font-size: 10px; font-weight: 700;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.ipl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ipl-line-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ipl-name {
-  font-size: 12px; color: #334155; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%;
-}
-.ipl-status {
-  flex: none; padding: 1px 6px; border-radius: 8px;
-  font-size: 10px; font-weight: 600; color: #475569; background: #f1f5f9;
-}
-.ipl-status.is-parsed { color: #047857; background: #d1fae5; }
-.ipl-status.is-failed { color: #b91c1c; background: #fee2e2; }
-.ipl-status.is-parsing { color: #92400e; background: #fef3c7; }
-.ipl-line-meta {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  font-size: 11px; color: #94a3b8;
-}
-.ipl-item-name { max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ipl-amount { color: #b45309; font-weight: 700; }
-.ipl-error { color: #ef4444; max-width: 50%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ipl-parse-btn {
-  flex: none; padding: 4px 10px; border-radius: 7px;
-  border: 1px solid #fcd34d; background: #fffbeb; color: #b45309;
-  font-size: 11px; font-weight: 600; cursor: pointer; transition: all .15s ease;
-}
-.ipl-parse-btn:hover:not(:disabled) { background: #fef3c7; }
-.ipl-parse-btn:disabled { opacity: .55; cursor: not-allowed; }
+.removed-invoices { display: flex; gap: 10px; align-items: center; margin-top: 12px; color: #475569; font-size: 13px; }
+.removed-invoices button { color: #4338ca; background: white; border: 1px solid #c7d2fe; border-radius: 7px; padding: 7px 10px; cursor: pointer; }
+.file-grid-item.selected { outline: 2px solid #d97706; outline-offset: 2px; }
+.file-grid-status.is-manual { background: #4f46e5; }
 
 /* ============ 「无法开票」单选框 ============ */
 .invoice-status-checkbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin-left: auto; user-select: none; }
@@ -4717,7 +4245,7 @@ const formatMoney = (val) => {
 .detail-file-name { font-size: 11px; color: #64748b; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 768px) {
-  .form-row, .detail-grid, .detail-images, .invoice-fields-grid { grid-template-columns: 1fr; }
+  .form-row, .detail-grid, .detail-images { grid-template-columns: 1fr; }
   .page-header { flex-direction: column; align-items: flex-start; }
   .toggle-group { flex-direction: column; gap: 8px; align-items: flex-start; }
   .amount-total { font-size: 10px; padding: 1px 5px; }

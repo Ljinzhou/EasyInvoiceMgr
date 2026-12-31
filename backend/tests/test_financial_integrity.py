@@ -250,3 +250,68 @@ def test_filter_and_sort_before_pagination(ledger):
     assert fetch(highlight='P1')['records'][0]['display_id'] == 'P1'
     assert fetch(highlight='I1')['records'][0]['display_id'] == 'I1'
     assert ledger.get(base + '?include_invoices=1&min_amount=NaN').status_code == 400
+
+
+def test_edit_and_remove_individual_invoices(ledger):
+    url = '/api/records/1'
+    files = [dict(file_key='a.png', amount=25, invoice_number='A', invoice_date='2026-01-01'),
+             dict(file_key='b.png', amount=35, invoice_number='B', invoice_date='2026-01-02')]
+
+    def save(entries):
+        response = ledger.put(url, json=dict(invoice_files=entries, invoice_number='stale',
+                                             invoice_date='2020-01-01', total_amount=999, amount=70))
+        assert response.status_code == 200, response.json
+        return ledger.get('/api/events/1/records').json['data']['records'][0]
+
+    first = save(files)
+    assert first['invoice_number'] == 'A' and first['total_amount'] == 60
+    second_id = first['invoice_files'][1]['file_id']
+    files[1].update(amount=45, invoice_number='B2', item_name='sensor')
+    updated = save(files)
+    assert updated['amount'] == 70 and updated['invoice_files'][1]['item_name'] == 'sensor'
+    remaining = save(files[1:])
+    assert remaining['invoice_files'][0]['file_id'] == second_id
+    assert remaining['amount'] == 45 and remaining['invoice_number'] == 'B2'
+    assert remaining['invoice_date'] == '2026-01-02'
+    files[1].update(invoice_number='', invoice_date='')
+    cleared = save(files[1:])
+    assert not cleared['invoice_number'] and not cleared['invoice_date']
+    empty = save([])
+    assert not empty['invoice_files'] and not empty['has_invoice']
+    assert empty['total_amount'] == 0 and empty['amount'] == 70
+
+
+def test_invalid_invoice_batch_keeps_original(ledger):
+    item = dict(file_key='one.png', file_md5='same', amount=10)
+    for bad in (None, {}, [item, {}], [item, item], [item, dict(item, file_key='two.png')],
+                [item, dict(file_key='two.png')], [dict(item, amount='NaN')]):
+        res = ledger.put('/api/records/1', json=dict(invoice_files=bad))
+        assert res.status_code == 400, bad
+        row = record()
+        assert row.invoice_file_key == 'a.png' and row.amount == 100
+    res = ledger.post('/api/events/1/records', json=dict(payload(), invoice_files=[item, item]))
+    assert res.status_code == 400
+
+
+def test_preview_only_reparse_does_not_commit_edits(ledger, monkeypatch):
+    from routes import purchase_records as route
+    monkeypatch.setattr(route, '_read_file_bytes', lambda key: b'image')
+    monkeypatch.setattr(route.invoice_parser, 'is_available', lambda: True)
+    monkeypatch.setattr(route.invoice_parser, 'parse_file', lambda *args: {
+        'success': True, 'data': {'total_amount': '66.00', 'invoice_number': 'new'}
+    })
+    res = ledger.post('/api/records/1/re-parse-invoice', json={'preview_only': True})
+    assert res.status_code == 200 and float(res.json['data']['parsed_info']['amount']) == 66
+    row = record()
+    assert row.total_amount == row.amount == 100 and not row.invoice_number
+
+
+def test_duplicate_checks_cover_secondary_attachments_and_release_removed_files(ledger):
+    first = dict(file_key='a.png', file_md5='first', amount=20)
+    second = dict(file_key='b.png', file_md5='second', amount=30)
+    url = '/api/records/1'
+    assert ledger.put(url, json=dict(invoice_files=[first, second])).status_code == 200
+    duplicate = dict(payload(), invoice_files=[dict(second, file_key='copy.png')])
+    assert ledger.post('/api/events/1/records', json=duplicate).status_code == 400
+    assert ledger.put(url, json=dict(invoice_files=[first])).status_code == 200
+    assert ledger.post('/api/events/1/records', json=duplicate).status_code == 201

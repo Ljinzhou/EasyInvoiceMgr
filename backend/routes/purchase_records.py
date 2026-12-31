@@ -165,7 +165,7 @@ def _clean_amount(value):
         amount = Decimal(str(value).strip())
     except (InvalidOperation, ValueError, TypeError):
         return None
-    if not amount.is_finite() or amount < 0:
+    if not amount.is_finite() or amount < 0 or amount >= 10**10:
         return None
     return float(amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
 
@@ -226,7 +226,7 @@ def _normalize_file_entries(raw_files, file_type=None):
                 'invoice_item_name': _clean_text(
                     item.get('item_name') or item.get('project_name')
                 ),
-                'invoice_amount': _clean_amount(item.get('amount') or item.get('total_amount')),
+                'invoice_amount': _clean_amount(item.get('amount', item.get('total_amount'))),
                 'parse_status': _clean_text(item.get('parse_status')),
                 'parse_error': _clean_text(item.get('parse_error')),
             })
@@ -255,7 +255,28 @@ def _collect_submitted_files(data, file_type):
         return None
 
     if 'invoice_files' in data:
-        return _normalize_file_entries(data.get('invoice_files'), file_type)
+        raw = data['invoice_files']
+        entries = _normalize_file_entries(raw, file_type)
+        if not isinstance(raw, list) or len(entries) != len(raw):
+            raise ValueError('发票文件缺失或重复，请检查后再保存')
+        hashes = set()
+        for index, (item, entry) in enumerate(zip(raw, entries), 1):
+            digest = (entry['file_md5'] or '').lower()
+            if digest and digest in hashes:
+                raise ValueError(f'第 {index} 张发票与已选文件重复')
+            if digest:
+                hashes.add(digest)
+                entry['file_md5'] = digest
+            if isinstance(item, dict):
+                raw_amount = item.get('amount', item.get('total_amount'))
+                if raw_amount not in (None, '') and entry['invoice_amount'] is None:
+                    raise ValueError(f'第 {index} 张发票金额无效')
+                if (item.get('invoice_date') or item.get('date')) and not entry['invoice_date']:
+                    raise ValueError(f'第 {index} 张发票日期无效')
+        priced = sum(entry['invoice_amount'] is not None for entry in entries)
+        if 0 < priced < len(entries):
+            raise ValueError('请补全每张发票金额，避免只计入部分发票')
+        return entries
     if 'invoice_file_key' in data:
         return _normalize_file_entries([{
             'file_key': data.get('invoice_file_key'),
@@ -271,19 +292,22 @@ def _replace_record_files(record, file_type, entries):
     if entries is None:
         return
 
+    # 保留未移除附件的主键，确保已有下载链接仍指向同一份文件。
+    existing = {row.file_key: row for row in record.files if row.file_type == file_type}
+    keep = {entry['file_key'] for entry in entries}
     for row in list(record.files):
-        if row.file_type == file_type:
+        if row.file_type == file_type and row.file_key not in keep:
             record.files.remove(row)
 
     for index, entry in enumerate(entries):
-        row = PurchaseRecordFile(
-            file_type=file_type,
-            file_key=entry['file_key'],
-            preview_key=entry['preview_key'],
-            original_filename=entry['original_filename'],
-            file_md5=entry['file_md5'],
-            sort_order=index,
-        )
+        row = existing.get(entry['file_key'])
+        if row is None:
+            row = PurchaseRecordFile(file_type=file_type, file_key=entry['file_key'])
+            record.files.append(row)
+        row.preview_key = entry['preview_key'] or row.preview_key
+        row.original_filename = entry['original_filename'] or row.original_filename
+        row.file_md5 = entry['file_md5'] or row.file_md5
+        row.sort_order = index
         if file_type == PurchaseRecord.FILE_TYPE_INVOICE:
             row.invoice_number = entry.get('invoice_number')
             row.invoice_date = entry.get('invoice_date')
@@ -298,7 +322,8 @@ def _replace_record_files(record, file_type, entries):
             row.parse_status = parse_status
             if parse_status == 'parsed':
                 row.parsed_at = datetime.now(timezone.utc)
-        record.files.append(row)
+    # relationship 的 order_by 只在重新加载时生效，汇总前按本次顺序排列。
+    record.files.sort(key=lambda row: row.sort_order or 0)
 
 
 def _sync_legacy_file_columns(record):
@@ -361,6 +386,26 @@ def _sync_legacy_file_columns(record):
         record.invoice_md5 = None
 
 
+def _check_invoice_conflicts(entries, record_id=None):
+    hashes = [entry['file_md5'] for entry in entries if entry['file_md5']]
+    if not hashes:
+        return
+    conflict = PurchaseRecord.query.filter(
+        PurchaseRecord.is_deleted.is_(False),
+        db.or_(
+            PurchaseRecord.invoice_md5.in_(hashes),
+            PurchaseRecord.files.any(db.and_(
+                PurchaseRecordFile.file_type == PurchaseRecord.FILE_TYPE_INVOICE,
+                PurchaseRecordFile.file_md5.in_(hashes),
+            )),
+        ),
+    )
+    if record_id is not None:
+        conflict = conflict.filter(PurchaseRecord.record_id != record_id)
+    if conflict.first():
+        raise ValueError('发票已关联其他购买记录，请移除重复文件')
+
+
 def _apply_submitted_files(record, data):
     """把请求里的附件写入附件表，并同步旧单文件列。
 
@@ -380,6 +425,11 @@ def _apply_submitted_files(record, data):
         # 「无法开票」时不允许挂发票，顺手清空历史发票
         invoice_entries = []
     if invoice_entries is not None:
+        _check_invoice_conflicts(invoice_entries, record.record_id)
+        if 'invoice_files' in data:
+            record.invoice_number = record.invoice_tax_number = None
+            record.invoice_date = record.invoice_type = None
+            record.total_amount = 0 if not invoice_entries else float(data.get('total_amount') or 0)
         _replace_record_files(record, PurchaseRecord.FILE_TYPE_INVOICE, invoice_entries)
         changed = True
 
@@ -689,11 +739,16 @@ def create_purchase_record(event_id):
         # 「可开票」但一份发票文件都没传时，直接按「无发票」状态落库
         invoice_entries = []
         if not cannot_invoice:
-            invoice_entries = _collect_submitted_files(data, PurchaseRecord.FILE_TYPE_INVOICE) or []
+            try:
+                invoice_entries = _collect_submitted_files(data, PurchaseRecord.FILE_TYPE_INVOICE) or []
+                _check_invoice_conflicts(invoice_entries)
+            except ValueError as exc:
+                db.session.rollback()
+                return jsonify({'code': 400, 'message': str(exc), 'data': None}), 400
         has_invoice = bool(invoice_entries)
 
         # 发票金额自动填充：有发票时，实际开销以发票解析结果为准
-        invoice_total = float(data.get('total_amount')) if data.get('total_amount') is not None else 0.0
+        invoice_total = float(data.get('total_amount') or 0) if has_invoice else 0
         if not invoice_total:
             # 多张发票：前端未传合计时，按每张发票的金额累加
             entry_amounts = [
@@ -709,6 +764,7 @@ def create_purchase_record(event_id):
 
         first_receipt = receipt_entries[0]
         first_invoice = invoice_entries[0] if invoice_entries else None
+        legacy = data if has_invoice and 'invoice_files' not in data else {}
 
         record = PurchaseRecord(
             event_id=event_id,
@@ -726,11 +782,11 @@ def create_purchase_record(event_id):
             invoice_preview_key=first_invoice['preview_key'] if first_invoice else None,
             invoice_original_filename=first_invoice['original_filename'] if first_invoice else None,
             invoice_md5=first_invoice['file_md5'] if first_invoice else None,
-            invoice_type=data.get('invoice_type'),
-            invoice_number=data.get('invoice_number'),
-            invoice_tax_number=data.get('invoice_tax_number'),
+            invoice_type=legacy.get('invoice_type'),
+            invoice_number=legacy.get('invoice_number'),
+            invoice_tax_number=legacy.get('invoice_tax_number'),
             total_amount=invoice_total,
-            invoice_date=datetime.strptime(data['invoice_date'], '%Y-%m-%d').date() if data.get('invoice_date') else None,
+            invoice_date=_clean_date(legacy.get('invoice_date')),
             remarks=data.get('remarks')
         )
 
@@ -871,14 +927,12 @@ def update_purchase_record(record_id):
         if not record.has_invoice and ('invoice_files' in data or 'invoice_file_key' in data or record.cannot_invoice):
             record.invoice_type = record.invoice_number = record.invoice_tax_number = record.invoice_date = None
             record.total_amount = 0
-        if record.has_invoice and 'invoice_type' in data:
-            record.invoice_type = data['invoice_type']
-        if record.has_invoice and 'invoice_number' in data:
-            record.invoice_number = data['invoice_number']
-        if record.has_invoice and 'invoice_tax_number' in data:
-            record.invoice_tax_number = data['invoice_tax_number']
-        if record.has_invoice and 'invoice_date' in data and data['invoice_date']:
-            record.invoice_date = datetime.strptime(data['invoice_date'][:10], '%Y-%m-%d').date() if isinstance(data['invoice_date'], str) else data['invoice_date']
+        if record.has_invoice and 'invoice_files' not in data:
+            for field in ('invoice_type', 'invoice_number', 'invoice_tax_number'):
+                if field in data:
+                    setattr(record, field, data[field])
+            if data.get('invoice_date'):
+                record.invoice_date = _clean_date(data['invoice_date'])
         if 'remarks' in data:
             record.remarks = data['remarks']
 
@@ -1530,6 +1584,7 @@ def re_parse_invoice(record_id):
             return jsonify({'code': 403, 'message': '无权修改该记录', 'data': None}), 403
 
         payload = request.get_json(silent=True) or {}
+        preview_only = payload.get('preview_only') is True
         file_id = payload.get('file_id')
 
         invoice_file = _first_invoice_file(record, file_id)
@@ -1564,12 +1619,12 @@ def re_parse_invoice(record_id):
 
         # 预览图：与解析结果解耦——只要发票是 PDF 且还没有预览图，就先转图保存
         preview_key = invoice_file.get('preview_key')
-        if is_pdf and png_bytes and not preview_key:
+        if not preview_only and is_pdf and png_bytes and not preview_key:
             preview_key = _store_preview_image(png_bytes)
             if preview_key:
                 _persist_invoice_preview(record, file_key, preview_key)
                 logger.info(f'补生成发票预览图: {preview_key}')
-        elif not is_pdf and not preview_key:
+        elif not preview_only and not is_pdf and not preview_key:
             # 图片发票本身即预览图
             preview_key = file_key
             _persist_invoice_preview(record, file_key, preview_key)
@@ -1597,7 +1652,7 @@ def re_parse_invoice(record_id):
                     'amount': raw_data.get('total_amount', 0) or raw_data.get('amount', 0),
                     'date': raw_data.get('invoice_date', '')
                 }
-                if target_row is not None:
+                if target_row is not None and not preview_only:
                     _apply_parsed_info_to_row(target_row, parsed_info)
                     _sync_legacy_file_columns(record)
                     if record.total_amount and record.total_amount > 0:
@@ -1607,7 +1662,7 @@ def re_parse_invoice(record_id):
                     db.session.commit()
             else:
                 logger.warning(f'发票重新解析失败（预览图已保存）: {result.get("message")}')
-                if target_row is not None:
+                if target_row is not None and not preview_only:
                     target_row.parse_status = 'failed'
                     target_row.parse_error = result.get('message') or 'AI 解析失败'
                     db.session.commit()
