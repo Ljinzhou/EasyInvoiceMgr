@@ -549,7 +549,7 @@
           </div>
 
           <!-- 发票信息 -->
-          <div v-if="currentRecord.has_invoice" class="detail-section">
+          <div v-if="currentRecord.has_invoice && !detailInvoiceFiles.length" class="detail-section">
             <div class="detail-section-label amber">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1Z"/></svg>
               <span>发票信息</span>
@@ -581,74 +581,9 @@
               <span>附件预览</span>
             </div>
 
-            <div class="detail-file-group">
-              <div class="detail-file-group-title">
-                <span>购物凭证</span>
-                <span class="detail-file-count">{{ detailReceiptFiles.length }}</span>
-              </div>
-              <div v-if="detailReceiptFiles.length" class="detail-file-grid">
-                <div
-                  v-for="(file, index) in detailReceiptFiles"
-                  :key="file.file_id || file.file_key || index"
-                  class="detail-file-tile"
-                  @click="openDetailFile(file)"
-                >
-                  <img
-                    v-if="!file.is_pdf || file.preview_is_image"
-                    :src="file.preview_url || file.file_url"
-                    class="detail-preview-img"
-                    loading="lazy"
-                    decoding="async"
-                    @error="(e) => e.target.style.display='none'"
-                  />
-                  <div v-else class="detail-file-pdf">
-                    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    <span>PDF</span>
-                  </div>
-                  <span class="detail-file-name" :title="file.original_filename">{{ file.original_filename || `凭证${index + 1}` }}</span>
-                </div>
-              </div>
-              <div v-else class="detail-image-empty">
-                <span>暂无购物凭证</span>
-              </div>
-            </div>
-
-            <div v-if="currentRecord.has_invoice" class="detail-file-group">
-              <div class="detail-file-group-title amber">
-                <span>发票预览</span>
-                <span class="detail-file-count">{{ detailInvoiceFiles.length }}</span>
-                <span v-if="detailInvoiceTotal > 0" class="detail-invoice-total">合计 &yen;{{ formatAmount(detailInvoiceTotal) }}</span>
-              </div>
-              <div v-if="detailInvoiceFiles.length" class="detail-file-grid">
-                <div
-                  v-for="(file, index) in detailInvoiceFiles"
-                  :key="file.file_id || file.file_key || index"
-                  class="detail-file-tile"
-                  @click="openDetailFile(file)"
-                >
-                  <img
-                    v-if="!file.is_pdf || file.preview_is_image"
-                    :src="file.preview_url || file.file_url"
-                    class="detail-preview-img"
-                    loading="lazy"
-                    decoding="async"
-                    @error="(e) => e.target.style.display='none'"
-                  />
-                  <div v-else class="detail-file-pdf amber">
-                    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    <span>PDF</span>
-                  </div>
-                  <span class="detail-file-name" :title="file.original_filename">{{ file.original_filename || `发票${index + 1}` }}</span>
-                  <span v-if="file.invoice_amount || file.invoice_number" class="detail-file-meta">
-                    <template v-if="file.invoice_amount">&yen;{{ formatAmount(file.invoice_amount) }}</template>
-                    <template v-if="file.invoice_number">{{ file.invoice_amount ? ' · ' : '' }}{{ file.invoice_number }}</template>
-                  </span>
-                </div>
-              </div>
-              <div v-else class="detail-image-empty">
-                <span>暂无发票预览</span>
-              </div>
-            </div>
+            <AttachmentDetails :files="detailReceiptFiles" @open="openDetailFile" />
+            <AttachmentDetails v-if="detailInvoiceFiles.length" invoice :files="detailInvoiceFiles"
+              :recorded-total="currentRecord.total_amount" @open="openDetailFile" />
           </div>
         </div>
       </div>
@@ -698,6 +633,7 @@
 import PageHeader from '~/components/common/PageHeader.vue'
 import PagePagination from '~/components/common/PagePagination.vue'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import AttachmentDetails from '~/components/purchase/AttachmentDetails.vue'
 import AttachmentPicker from '~/components/purchase/AttachmentPicker.vue'
 import InvoiceEditor from '~/components/purchase/InvoiceEditor.vue'
 import { calculateFileMD5, collectUploads, invoiceSummary, removeDraft, toInvoiceEntry } from '~/utils/invoiceDrafts'
@@ -927,12 +863,6 @@ const editInvoice = (index, patch) => {
   applyInvoiceSummaryToForm()
 }
 
-const formatAmount = (value) => {
-  const num = Number(value)
-  if (!Number.isFinite(num)) return '0.00'
-  return num.toFixed(2)
-}
-
 function normalizeDetailFile(file) {
   const rawPreview = file.preview_url || file.file_url || ''
   const rawFile = file.file_url || file.preview_url || ''
@@ -1015,29 +945,25 @@ const detailReceiptFiles = computed(() => {
 const detailInvoiceFiles = computed(() => {
   const record = currentRecord.value
   if (!record || !record.has_invoice) return []
-  if (Array.isArray(record.invoice_files) && record.invoice_files.length) {
-    return record.invoice_files.map((file) => normalizeDetailFile(file))
+  const fileUrl = record.invoice_url || record.invoice_preview_url
+  const files = record.invoice_files?.length ? record.invoice_files : fileUrl ? [{
+    file_key: record.invoice_file_key || fileUrl,
+    preview_url: record.invoice_preview_url || fileUrl,
+    file_url: fileUrl,
+    original_filename: record.invoice_original_filename
+  }] : []
+  const result = files.map(normalizeDetailFile)
+  // 只有单张历史发票能安全使用记录级字段，避免把汇总值套到某张票上。
+  if (result.length === 1) {
+    const file = result[0]
+    file.invoice_number ||= record.invoice_number
+    file.invoice_date ||= record.invoice_date
+    file.invoice_type ||= record.invoice_type
+    file.invoice_tax_number ||= record.invoice_tax_number
+    file.invoice_item_name ||= record.item_name_from_invoice
+    file.invoice_amount ??= record.total_amount
   }
-  const fallbackUrl = record.invoice_preview_url || record.invoice_url || ''
-  if (fallbackUrl) {
-    return [normalizeDetailFile({
-      file_key: record.invoice_file_key || fallbackUrl,
-      preview_url: fallbackUrl,
-      file_url: record.invoice_url || fallbackUrl,
-      original_filename: record.invoice_original_filename || '',
-      is_pdf: /\.pdf(\?|$)/i.test(String(fallbackUrl))
-    })]
-  }
-  return []
-})
-
-// 详情弹窗里多张发票的金额合计
-const detailInvoiceTotal = computed(() => {
-  const total = detailInvoiceFiles.value
-    .map(file => Number(file.invoice_amount))
-    .filter(value => Number.isFinite(value) && value > 0)
-    .reduce((sum, value) => sum + value, 0)
-  return Math.round(total * 100) / 100
+  return result
 })
 
 const zoomImageStyle = computed(() => ({
@@ -3784,60 +3710,6 @@ const formatMoney = (val) => {
 .detail-value.amount { font-size: 1.1rem; color: #dc2626; font-weight: 800; font-variant-numeric: tabular-nums; }
 .detail-value.mono { font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace; letter-spacing: 0.03em; }
 
-/* ========== 详情图片预览 ========== */
-.detail-images {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-.detail-image-card {
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid #e5e7eb;
-  background: #fff;
-}
-.detail-image-header {
-  padding: 8px 14px;
-  font-size: 0.78rem; font-weight: 700; color: #475569;
-  background: #f8fafc;
-  border-bottom: 1px solid #e5e7eb;
-}
-.detail-image-header.amber {
-  background: linear-gradient(135deg, #fefce8, #fef9c3);
-  border-bottom-color: #fde68a;
-  color: #92400e;
-}
-.detail-image-body {
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  min-height: 200px; max-height: 360px;
-  padding: 12px;
-  cursor: pointer;
-  transition: background 0.15s ease;
-  overflow: hidden;
-}
-.detail-image-body:hover { background: #fefce8; }
-.detail-preview-img {
-  max-width: 100%; max-height: 340px;
-  object-fit: contain;
-  border-radius: 6px;
-  transition: transform 0.2s ease;
-}
-.detail-image-body:hover .detail-preview-img { transform: scale(1.02); }
-.detail-image-hint {
-  position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
-  padding: 3px 10px;
-  background: rgba(0,0,0,0.5); color: #fff;
-  font-size: 0.7rem; border-radius: 10px;
-  opacity: 0; transition: opacity 0.15s ease;
-  pointer-events: none;
-}
-.detail-image-body:hover .detail-image-hint { opacity: 1; }
-.detail-image-empty {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  padding: 2rem; color: #9ca3af; font-size: 0.8rem;
-}
-
 .file-count-badge { padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: #047857; background: #d1fae5; }
 .file-count-badge.amber { color: #92400e; background: #fef3c7; }
 .invoice-upload-tip { margin: 8px 0 0; font-size: 11px; color: #94a3b8; line-height: 1.5; }
@@ -3856,25 +3728,8 @@ const formatMoney = (val) => {
 .invoice-status-checkbox .status-text { font-size: 12px; font-weight: 600; color: #64748b; }
 .invoice-status-checkbox.is-checked .status-text { color: #b91c1c; }
 
-/* ============ 详情附件网格 ============ */
-.detail-file-group { display: flex; flex-direction: column; gap: 8px; }
-.detail-file-group-title { display: flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 700; color: #475569; }
-.detail-file-group-title.amber { color: #92400e; }
-.detail-file-count { padding: 1px 7px; border-radius: 8px; background: #f1f5f9; font-size: 11px; }
-.detail-file-grid { display: flex; flex-wrap: wrap; gap: 10px; }
-.detail-file-tile { position: relative; width: 108px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
-.detail-file-meta { font-size: 10px; color: #b45309; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.detail-invoice-total { font-size: 11px; font-weight: 700; color: #b45309; background: #fef3c7; padding: 1px 7px; border-radius: 8px; }
-.detail-file-tile .detail-preview-img { width: 108px; height: 108px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; }
-.detail-file-pdf {
-  width: 108px; height: 108px; border-radius: 8px; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 4px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 600;
-}
-.detail-file-pdf.amber { background: #fffbeb; color: #b45309; border: 1px dashed #fcd34d; }
-.detail-file-name { font-size: 11px; color: #64748b; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
 @media (max-width: 768px) {
-  .form-row, .detail-grid, .detail-images { grid-template-columns: 1fr; }
+  .form-row, .detail-grid { grid-template-columns: 1fr; }
   .toggle-group { flex-direction: column; gap: 8px; align-items: flex-start; }
   .amount-total { font-size: 10px; padding: 1px 5px; }
   .action-buttons { flex-wrap: wrap; }
@@ -3891,7 +3746,6 @@ const formatMoney = (val) => {
   /* 固定尺寸元素在窄屏收缩，避免溢出弹窗/容器 */
   .image-loading, .image-error { min-width: 0; width: 100%; }
   .fixed-preview-box { width: min(280px, 100%); height: auto; aspect-ratio: 280 / 200; }
-  .detail-file-name { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 }
 
 @media (max-width: 480px) {
@@ -3905,7 +3759,6 @@ const formatMoney = (val) => {
   .modal-header { padding: 0.85rem 1rem; }
   .modal-subtitle { display: none; }
   .detail-section { padding: 1rem; }
-  .detail-images { grid-template-columns: 1fr; }
   .image-thumb { width: 70px; height: 70px; }
   .zoomed-image { max-width: 98vw; max-height: 90vh; }
   .section-header-row { flex-wrap: wrap; }

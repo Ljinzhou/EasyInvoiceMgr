@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, h, nextTick } from 'vue'
 import { renderToString } from 'vue/server-renderer'
+import AttachmentDetails from '../components/purchase/AttachmentDetails.vue'
 import AttachmentPicker from '../components/purchase/AttachmentPicker.vue'
 import InvoiceEditor from '../components/purchase/InvoiceEditor.vue'
 import PurchaseStats from '../components/purchase/PurchaseStats.vue'
@@ -8,6 +9,23 @@ import { usePurchaseFilters } from '../composables/usePurchaseFilters'
 
 describe('购买页', () => {
   afterEach(() => { vi.useRealTimers() })
+
+  it('详情按张显示票号与开票日期，历史金额缺失时不把部分小计当作合计', async () => {
+    const files = [
+      { file_id: 1, invoice_amount: 12.34, invoice_date: '2026-08-10', invoice_number: 'A001' },
+      { file_id: 2, invoice_amount: null, invoice_date: '2026-09-15', invoice_number: 'B002', invoice_tax_number: 'TAX-B' }
+    ]
+    const html = await renderToString(h(AttachmentDetails, { files, invoice: true, recordedTotal: 25 }))
+    expect(html).toContain('金额待核对')
+    expect(html).toContain('记录合计 ¥25.00')
+    expect(html).not.toContain('价税合计 ¥12.34')
+    const rows = html.split('<article')
+    expect(rows[1]).toContain('A001')
+    expect(rows[1]).toContain('2026-08-10')
+    expect(rows[2]).toContain('B002')
+    expect(rows[2]).toContain('2026-09-15')
+    expect(rows[2]).toContain('TAX-B')
+  })
 
   it('处理附件时锁定选择和移除按钮，保留预览', async () => {
     const html = await renderToString(h(AttachmentPicker, {
