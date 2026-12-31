@@ -247,3 +247,23 @@ def test_find_invoice_by_md5_detects_duplicate_and_honours_exclude(app):
 
     # 未出现过的 md5 不算重复
     assert InvoiceUploadService.find_invoice_by_md5('md5-not-exists')['duplicate'] is False
+
+
+def test_duplicate_lookup_filters_before_picking_record(app):
+    from routes.parse import InvoiceUploadService
+
+    active, other = _make_record(), _make_record()
+    db.session.add_all([active, other])
+    for index, record in enumerate((active, other)):
+        entries = [{'file_key': f'{index}-first.png', 'file_md5': f'first-{index}'},
+                   {'file_key': f'{index}-second.png', 'file_md5': 'shared'}]
+        _replace_record_files(record, 'invoice', _normalize_file_entries(entries, 'invoice'))
+        _sync_legacy_file_columns(record)
+    db.session.commit()
+    # 同一张票历史上重复关联，排除自己后仍应发现另一条记录的第二张票。
+    assert InvoiceUploadService.find_invoice_by_md5('shared', other.record_id).get('record_id') == active.record_id
+    other.is_deleted = True
+    db.session.commit()
+    assert InvoiceUploadService.find_invoice_by_md5('shared').get('record_id') == active.record_id
+    assert InvoiceUploadService.check_duplicate('shared')['duplicate']
+    assert not InvoiceUploadService.find_invoice_by_md5('shared', active.record_id)['duplicate']

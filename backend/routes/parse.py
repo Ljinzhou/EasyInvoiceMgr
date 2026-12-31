@@ -3,6 +3,7 @@ from flask import Blueprint, request, jsonify, make_response
 from flask_cors import cross_origin
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.invoice_parser import invoice_parser
+from utils.invoice_conflicts import find_invoice_conflict
 from utils.storage import storage_manager
 from config import CORS_ORIGINS
 from utils.ai_vision_service import AIVisionService
@@ -65,22 +66,8 @@ class InvoiceUploadService:
     
     @staticmethod
     def check_duplicate(md5: str) -> dict:
-        """检查文件是否重复"""
-        from models import PurchaseRecord
-        
-        existing = PurchaseRecord.query.filter_by(
-            invoice_md5=md5,
-            is_deleted=False
-        ).first()
-        
-        if existing:
-            return {
-                'duplicate': True,
-                'uploader': existing.uploader.real_name if existing.uploader else '未知用户',
-                'upload_time': existing.created_at.strftime('%Y-%m-%d %H:%M') if existing.created_at else '未知时间'
-            }
-        return {'duplicate': False}
-    
+        return InvoiceUploadService.find_invoice_by_md5(md5)
+
     @staticmethod
     def upload_to_storage(file_bytes: bytes, file_key: str, content_type: str = None) -> bool:
         """上传文件到存储（COS或本地）"""
@@ -119,33 +106,12 @@ class InvoiceUploadService:
 
         返回 {'duplicate': bool, 'uploader': str, 'upload_time': str, 'record_id': int}
         """
-        from models import PurchaseRecord, PurchaseRecordFile, db, db
-
-        record_id = None
-        row = (
-            PurchaseRecordFile.query
-            .filter_by(file_type=PurchaseRecord.FILE_TYPE_INVOICE, file_md5=md5)
-            .order_by(PurchaseRecordFile.file_id.desc())
-            .first()
-        )
-        if row:
-            record_id = row.record_id
-        else:
-            record = PurchaseRecord.query.filter_by(
-                invoice_md5=md5, is_deleted=False
-            ).first()
-            if record:
-                record_id = record.record_id
-
-        if record_id is None or record_id == exclude_record_id:
-            return {'duplicate': False}
-
-        record = db.session.get(PurchaseRecord, record_id)
-        if not record or record.is_deleted:
+        record = find_invoice_conflict([md5], exclude_record_id)
+        if not record:
             return {'duplicate': False}
         return {
             'duplicate': True,
-            'record_id': record_id,
+            'record_id': record.record_id,
             'uploader': record.uploader.real_name if record.uploader else '未知用户',
             'upload_time': record.created_at.strftime('%Y-%m-%d %H:%M') if record.created_at else '未知时间',
         }
@@ -154,8 +120,7 @@ class InvoiceUploadService:
 @parse_bp.route('/invoices/check-duplicate', methods=['GET'])
 @jwt_required()
 def check_duplicate_invoice():
-    """按 MD5 检查发票是否已被上传（PDF 选文件时先上传换预览，保存不再走 /parse-invoice，
-    重复检测移到这里做，避免重复发票入库）。"""
+    """图片、PDF 在上传和识别前共用的查重入口。"""
     md5 = (request.args.get('md5') or '').strip()
     if not md5:
         return jsonify({'code': 400, 'message': '缺少 md5 参数', 'data': None}), 400
@@ -164,8 +129,7 @@ def check_duplicate_invoice():
         result = InvoiceUploadService.find_invoice_by_md5(md5, exclude_record_id)
     except Exception as e:
         logger.error(f'查重失败: {str(e)}', exc_info=True)
-        # 查重失败不阻断流程，与 /parse-invoice 的历史行为保持一致
-        result = {'duplicate': False}
+        return jsonify({'code': 503, 'message': '查重暂不可用，保存时将再次校验', 'data': None}), 503
     return jsonify({'code': 200, 'message': 'success', 'data': result}), 200
 
 

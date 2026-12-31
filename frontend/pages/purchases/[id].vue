@@ -330,7 +330,7 @@
 
                   <div v-if="!form.cannot_invoice" class="invoice-form">
                     <!-- AI解析状态提示 -->
-                    <div v-if="aiParseError" class="ai-error-banner">
+                    <div v-if="aiParseError" role="status" class="ai-error-banner">
                       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                       <span>{{ aiParseError }}</span>
                       <button type="button" @click="aiParseError = ''" class="ai-error-close">&times;</button>
@@ -1803,6 +1803,18 @@ async function processReceiptFiles(fileList) {
   }
 }
 
+async function checkInvoiceDuplicate(hash) {
+  if (invoiceDrafts.value.some(item => item.file_md5 === hash)) return true
+  try {
+    const params = { md5: hash, exclude_record_id: editingRecord.value?.record_id }
+    const { data } = await $api.get('/invoices/check-duplicate', { params, timeout: 8000 })
+    return Boolean(data.data?.duplicate)
+  } catch {
+    // 网络异常时保留草稿，保存接口仍会校验全部附件。
+    return false
+  }
+}
+
 async function processInvoiceFiles(fileList) {
   if (invoiceBusy.value || form.value.cannot_invoice) return
   const session = draftSession
@@ -1811,32 +1823,31 @@ async function processInvoiceFiles(fileList) {
   invoiceUploading.value = true
   invoiceUploadProgress.value = 0
   const added = []
+  const skipped = []
+  aiParseError.value = ''
   try {
     for (const file of files) {
       const ext = file.name.split('.').pop()?.toLowerCase()
       if (!['pdf', 'png', 'jpg', 'jpeg'].includes(ext || '')) {
-        showToast(`「${file.name}」不是 PDF/JPG/PNG 格式，已跳过`, 'error')
+        skipped.push(file.name + '（格式不支持）')
         continue
       }
       const isPdf = file.name.toLowerCase().endsWith('.pdf')
-      let blobUrl = ''
-      if (!isPdf) {
-        // 图片：压缩后作为预览
-        const compressed = await compressImageForPreview(file)
-        blobUrl = URL.createObjectURL(compressed)
-      }
-
-      let fileMd5 = ''
-      try {
-        fileMd5 = await calculateFileMD5(file)
-      } catch (_) {}
-
-      if (session !== draftSession || (fileMd5 && invoiceDrafts.value.some(item => item.file_md5 === fileMd5))) {
-        if (blobUrl) URL.revokeObjectURL(blobUrl)
-        if (session !== draftSession) return
-        showToast(`「${file.name}」已在列表中，已跳过`, 'info')
+      const fileMd5 = await calculateFileMD5(file).catch(() => null)
+      if (!fileMd5) {
+        skipped.push(file.name + '（读取失败）')
         continue
       }
+      if (session !== draftSession) return
+      const duplicate = await checkInvoiceDuplicate(fileMd5)
+      if (session !== draftSession) return
+      if (duplicate) {
+        skipped.push(file.name + '（重复）')
+        continue
+      }
+      const compressed = isPdf ? null : await compressImageForPreview(file)
+      if (session !== draftSession) return
+      const blobUrl = compressed ? URL.createObjectURL(compressed) : ''
       const draft = createFileDraft({
         file,
         original_filename: file.name,
@@ -1854,48 +1865,30 @@ async function processInvoiceFiles(fileList) {
       invoiceUploadProgress.value = Math.min(95, invoiceUploadProgress.value + Math.round(80 / files.length))
     }
 
+    if (session !== draftSession) return
+    if (skipped.length) aiParseError.value = '已跳过 ' + skipped.length + ' 份附件，' + skipped.join('、')
+
     // PDF 先上传换服务端 PNG 预览：pdf.js 遇到未嵌入中文字体的票据（如 12306 电子客票）
     // 会把文字整段丢掉，只剩底纹和二维码。
     const pdfDrafts = added.filter(item => item.is_pdf)
     if (pdfDrafts.length) {
       invoiceImageLoading.value = true
-      const results = []
       for (const item of pdfDrafts) {
-        results.push(await preparePdfPreview(item))
+        await preparePdfPreview(item)
         if (session !== draftSession) return
       }
       invoiceImageLoading.value = false
-
-      // 与其他记录重复的发票直接移出草稿，不入库
-      pdfDrafts.forEach((item, index) => {
-        if (results[index] !== false) return
-        const pos = invoiceDrafts.value.indexOf(item)
-        if (pos >= 0) invoiceDrafts.value.splice(pos, 1)
-        item.removed = true
-        const info = item.duplicate_info || {}
-        showToast(
-          `「${item.original_filename || '发票'}」已由 ${info.uploader || '其他用户'}上传过，已跳过`,
-          'error', 5000
-        )
-      })
-      if (previewIndex.value >= invoiceDrafts.value.length) {
-        previewIndex.value = Math.max(0, invoiceDrafts.value.length - 1)
-      }
     }
 
-    const firstNew = added.find(item => !item.removed)
-    if (firstNew) setPreviewIndex(invoiceDrafts.value.indexOf(firstNew))
+    if (!added.length) return
+    setPreviewIndex(invoiceDrafts.value.indexOf(added[0]))
     syncPrimaryFormFiles()
     invoiceUploadProgress.value = 100
 
     imageLoadingError.value = false
-    aiParseError.value = ''
 
     // 逐张自动解析本次新增的发票（已有发票不重复解析）
-    const pending = added.filter(item => !item.removed && item.parse_status !== 'parsed')
-    if (pending.length) {
-      await autoParseLocalInvoice(pending)
-    }
+    await autoParseLocalInvoice(added)
   } catch (err) {
     showToast('文件处理失败，请重试', 'error')
   } finally {
@@ -1923,29 +1916,7 @@ function onImageLazyError(url) {
  * 上传后保存阶段也能直接复用 file_key，不会重复上传。
  */
 async function preparePdfPreview(item) {
-  if (!item?.file) return false
   const token = localStorage.getItem('token')
-
-  // 保存阶段复用了这里的上传结果，不再走 /parse-invoice，所以查重要提前做
-  if (item.file_md5) {
-    try {
-      const params = new URLSearchParams({ md5: item.file_md5 })
-      if (editingRecord.value?.record_id) {
-        params.set('exclude_record_id', editingRecord.value.record_id)
-      }
-      const { data } = await $api.get(`/invoices/check-duplicate?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      if (data?.data?.duplicate) {
-        item.duplicate_info = data.data
-        item.preview_pending = false
-        return false
-      }
-    } catch (err) {
-      // 查重失败不阻断上传，交给后续人工核对
-      console.warn('发票查重失败，继续上传:', err?.message || err)
-    }
-  }
 
   try {
     const formData = new FormData()
@@ -1963,11 +1934,9 @@ async function preparePdfPreview(item) {
     item.file_md5 = data.file_md5 || item.file_md5 || ''
     if (data.preview_url) item.preview_url = getFullImageUrl(data.preview_url)
     item.preview_error = ''
-    return true
   } catch (err) {
     console.error('PDF 预览生成失败:', err?.message || err)
     item.preview_error = err?.response?.data?.message || '预览生成失败，保存后会重新生成'
-    return true
   } finally {
     item.preview_pending = false
   }
@@ -3609,6 +3578,7 @@ const formatMoney = (val) => {
 
 /* ========== AI 错误提示条 ========== */
 .ai-error-banner {
+  overflow-wrap: anywhere;
   display: flex; align-items: center; gap: 10px;
   padding: 12px 16px;
   background: linear-gradient(135deg, #fffbeb, #fef3c7);

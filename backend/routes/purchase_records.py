@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from utils.storage import storage_manager
 from utils.invoice_parser import invoice_parser
+from utils.invoice_conflicts import find_invoice_conflict
 from utils.ai_vision_service import ai_vision_service
 from utils.permissions import ensure_event_membership, check_student_event_access
 from utils.pdf_converter import PDFConverter
@@ -388,21 +389,7 @@ def _sync_legacy_file_columns(record):
 
 def _check_invoice_conflicts(entries, record_id=None):
     hashes = [entry['file_md5'] for entry in entries if entry['file_md5']]
-    if not hashes:
-        return
-    conflict = PurchaseRecord.query.filter(
-        PurchaseRecord.is_deleted.is_(False),
-        db.or_(
-            PurchaseRecord.invoice_md5.in_(hashes),
-            PurchaseRecord.files.any(db.and_(
-                PurchaseRecordFile.file_type == PurchaseRecord.FILE_TYPE_INVOICE,
-                PurchaseRecordFile.file_md5.in_(hashes),
-            )),
-        ),
-    )
-    if record_id is not None:
-        conflict = conflict.filter(PurchaseRecord.record_id != record_id)
-    if conflict.first():
+    if find_invoice_conflict(hashes, record_id):
         raise ValueError('发票已关联其他购买记录，请移除重复文件')
 
 
