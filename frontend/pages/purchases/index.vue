@@ -1,11 +1,10 @@
 <template>
   <div class="purchases-list-page">
-    <div class="page-header">
-      <h1 class="page-title">🛒 购买记录</h1>
+    <PageHeader title="🛒 购买记录">
       <div class="header-actions">
         <NuxtLink to="/projects" class="action-button primary">+ 新建项目</NuxtLink>
       </div>
-    </div>
+    </PageHeader>
 
     <!-- 总览统计 -->
     <div class="overview-stats">
@@ -226,6 +225,7 @@
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useEventStore } from '~/stores/eventStore'
 
@@ -288,22 +288,6 @@ const formatMoney = (val) => {
 .purchases-list-page {
   max-width: 1400px;
   margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-.page-title {
-  font-size: 2rem;
-  font-weight: 600;
-  color: #2c3e50;
-  margin: 0;
 }
 
 .header-actions {
@@ -498,7 +482,6 @@ const formatMoney = (val) => {
 @media (max-width: 768px) {
   .overview-stats { grid-template-columns: repeat(2, 1fr); }
   .events-grid { grid-template-columns: 1fr; }
-  .page-header { flex-direction: column; align-items: stretch; }
   .header-actions { flex-direction: column; }
   .quick-add-section { flex-direction: column; align-items: stretch; }
   .quick-select { max-width: none; }
@@ -506,7 +489,6 @@ const formatMoney = (val) => {
 }
 
 @media (max-width: 480px) {
-  .page-title { font-size: 1.5rem; }
   .overview-stats { grid-template-columns: 1fr; gap: 10px; }
   .stat-card { padding: 14px; }
   .stat-value { font-size: 18px; }

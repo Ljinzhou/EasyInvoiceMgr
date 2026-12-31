@@ -1,8 +1,6 @@
 <template>
   <div class="members-page">
-    <div class="page-header">
-      <button @click="goBack" class="back-button">← 返回</button>
-      <h1 class="page-title">人员管理 - {{ event?.event_name || '加载中...' }}</h1>
+    <PageHeader :title="'人员管理 - ' + (event?.event_name || '加载中...')" back @back="goBack">
       <div class="header-actions">
         <button
           v-if="canReviewJoin"
@@ -14,7 +12,7 @@
         </button>
         <button @click="openAddMemberModal" class="action-button primary">+ 添加成员</button>
       </div>
-    </div>
+    </PageHeader>
 
     <!-- 统计面板 -->
     <div v-if="stats" class="stats-panel">
@@ -297,6 +295,7 @@
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 
 definePageMeta({ layout: 'default' })
@@ -565,32 +564,6 @@ const formatDate = (dateStr) => {
 .members-page {
   max-width: 1400px;
   margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-.back-button {
-  padding: 0.6rem 1rem;
-  background: #f0f0f0;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-}
-.back-button:hover { background: #e0e0e0; }
-
-.page-title {
-  font-size: 1.8rem;
-  font-weight: 600;
-  color: #2c3e50;
-  margin: 0;
 }
 
 .header-actions {
@@ -1017,17 +990,14 @@ const formatDate = (dateStr) => {
 .card-rise-leave-to { opacity: 0; transform: scale(0.96); }
 
 @media (max-width: 768px) {
-  .page-header { flex-direction: column; align-items: flex-start; }
   .stats-panel { grid-template-columns: repeat(2, 1fr); }
   .filter-bar { flex-direction: column; }
   .search-input, .type-filter { min-height: 44px; }
   .action-button { min-height: 44px; width: 100%; justify-content: center; }
-  .back-button { min-height: 44px; width: 100%; }
 }
 
 @media (max-width: 480px) {
   .members-page { padding: 0 0.25rem; }
-  .page-title { font-size: 1.3rem; }
   .stats-panel { grid-template-columns: 1fr 1fr; gap: 8px; }
   .stat-card { padding: 12px; }
   .stat-value { font-size: 20px; }

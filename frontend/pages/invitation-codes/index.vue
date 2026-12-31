@@ -1,11 +1,10 @@
 <template>
   <div class="invitation-codes-page">
-    <div class="page-header">
-      <h1 class="page-title">🎫 邀请码管理</h1>
+    <PageHeader title="🎫 邀请码管理">
       <button @click="showCreateModal = true" class="action-button primary">
         ➕ 生成邀请码
       </button>
-    </div>
+    </PageHeader>
 
     <div class="stats-panel">
       <div class="stat-card">
@@ -27,14 +26,14 @@
     </div>
 
     <div class="filter-bar">
-      <select v-model="filterStatus" @change="loadCodes" class="status-filter">
+      <select v-model="filterStatus" @change="changePage(1)" class="status-filter">
         <option value="">全部状态</option>
         <option value="active">有效</option>
         <option value="expired">已过期</option>
         <option value="used_out">已用完</option>
         <option value="disabled">已禁用</option>
       </select>
-      <select v-model="filterType" @change="loadCodes" class="type-filter">
+      <select v-model="filterType" @change="changePage(1)" class="type-filter">
         <option value="">全部类型</option>
         <option value="teacher">老师</option>
         <option value="student_admin">学生管理员</option>
@@ -99,19 +98,8 @@
       </table>
     </div>
 
-    <div v-if="totalPages > 1" class="pagination">
-      <button 
-        :disabled="currentPage === 1" 
-        @click="changePage(currentPage - 1)"
-        class="page-btn"
-      >上一页</button>
-      <span class="page-info">{{ currentPage }} / {{ totalPages }}</span>
-      <button 
-        :disabled="currentPage === totalPages" 
-        @click="changePage(currentPage + 1)"
-        class="page-btn"
-      >下一页</button>
-    </div>
+    <PagePagination v-if="totalPages > 1" :page="currentPage" :pages="totalPages"
+      :total="totalCodes" @change="changePage" />
 
     <div v-if="showCreateModal" class="modal-overlay" @mousedown.self="showCreateModal = false">
       <div class="modal-content">
@@ -163,26 +151,17 @@
       </div>
     </div>
 
-    <div v-if="showDeleteModal" class="modal-overlay" @mousedown.self="showDeleteModal = false">
-      <div class="modal-content delete-modal">
-        <div class="modal-header">
-          <h2>确认删除</h2>
-          <button @click="showDeleteModal = false" class="close-button">×</button>
-        </div>
-        <div class="modal-body">
-          <p>确定要删除该邀请码吗？</p>
-          <p class="warning-text">此操作不可撤销！</p>
-        </div>
-        <div class="modal-footer">
-          <button @click="showDeleteModal = false" class="cancel-button">取消</button>
-          <button @click="deleteCode" class="delete-btn" :disabled="deleting">{{ deleting ? '删除中...' : '确认删除' }}</button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog v-if="showDeleteModal" :busy="deleting" @cancel="showDeleteModal = false"
+      @confirm="deleteCode">
+      确定删除该邀请码吗？此操作不可撤销。
+    </ConfirmDialog>
   </div>
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
+import PagePagination from '~/components/common/PagePagination.vue'
+import ConfirmDialog from '~/components/common/ConfirmDialog.vue'
 import { ref, computed, onMounted } from 'vue'
 
 definePageMeta({ 
@@ -265,6 +244,7 @@ const loadCodes = async () => {
       codes.value = data
       totalCodes.value = response.data.data.total
       totalPages.value = response.data.data.total_pages
+      if (currentPage.value > Math.max(1, totalPages.value)) changePage(Math.max(1, totalPages.value))
     }
   } catch (error) {
     console.error('加载邀请码失败:', error.message)
@@ -398,22 +378,6 @@ const formatDateTime = (dateStr) => {
 .invitation-codes-page {
   max-width: 1400px;
   margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-.page-title {
-  font-size: 2rem;
-  font-weight: 600;
-  color: #2c3e50;
-  margin: 0;
 }
 
 .action-button {
@@ -583,32 +547,6 @@ const formatDateTime = (dateStr) => {
   color: #999;
 }
 
-.pagination {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 1rem;
-  margin-top: 1.5rem;
-}
-
-.page-btn {
-  padding: 0.5rem 1rem;
-  border: 1px solid #ddd;
-  background: white;
-  border-radius: 5px;
-  cursor: pointer;
-}
-
-.page-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.page-info {
-  font-size: 14px;
-  color: #666;
-}
-
 .modal-overlay {
   position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
@@ -708,18 +646,6 @@ const formatDateTime = (dateStr) => {
 
 .submit-button:disabled { opacity: 0.6; cursor: not-allowed; }
 
-.delete-modal { max-width: 420px; }
-.warning-text { color: #e74c3c; font-size: 13px; margin-top: 0.5rem; }
-.delete-btn {
-  padding: 0.6rem 1.2rem;
-  background: #e74c3c;
-  color: white;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
 .created-codes-result {
   margin: 1.5rem;
   padding: 1rem;
@@ -763,15 +689,12 @@ const formatDateTime = (dateStr) => {
   .filter-bar { flex-direction: column; }
   .status-filter, .type-filter { min-height: 44px; }
   .action-button { min-height: 44px; }
-  .page-header { flex-direction: column; align-items: flex-start; }
   .modal-content { width: 95%; max-height: 85vh; }
   .modal-footer { flex-direction: column; }
-  .cancel-button, .submit-button, .delete-btn { width: 100%; min-height: 44px; }
-  .page-btn { min-height: 44px; min-width: 80px; }
+  .cancel-button, .submit-button { width: 100%; min-height: 44px; }
 }
 
 @media (max-width: 480px) {
-  .page-title { font-size: 1.5rem; }
   .stats-panel { grid-template-columns: 1fr 1fr; gap: 8px; }
   .stat-card { padding: 12px; }
   .stat-value { font-size: 20px; }
@@ -781,8 +704,6 @@ const formatDateTime = (dateStr) => {
     min-width: 44px; min-height: 44px; padding: 6px 10px; font-size: 13px;
   }
   .row-actions { gap: 6px; }
-  .pagination { gap: 0.5rem; }
-  .page-info { font-size: 12px; }
   .modal-body { padding: 1rem; }
   .modal-header { padding: 1rem; }
   .form-group input, .form-group select { min-height: 44px; }

@@ -1,9 +1,6 @@
 <template>
   <div class="operation-logs-page">
-    <div class="page-header">
-      <h1>操作日志</h1>
-      <p class="subtitle">追踪所有用户操作行为</p>
-    </div>
+    <PageHeader title="操作日志" subtitle="追踪所有用户操作行为" />
 
     <!-- 筛选栏 -->
     <div class="filter-bar">
@@ -116,42 +113,19 @@
     </div>
 
     <!-- 分页 -->
-    <div class="pagination-container" v-if="total > 0">
-      <div class="pagination-info">
-        <span>显示</span>
-        <select v-model="pageSize" @change="page = 1; fetchLogs()" class="page-size-select">
-          <option :value="10">10</option>
-          <option :value="20">20</option>
-          <option :value="30">30</option>
-          <option :value="50">50</option>
-          <option :value="100">100</option>
-        </select>
-        <span>条/页，共 {{ total }} 条</span>
-      </div>
-      <div class="pagination-controls">
-        <button @click="page = 1; fetchLogs()" :disabled="page === 1" class="page-btn">首页</button>
-        <button @click="page--; fetchLogs()" :disabled="page === 1" class="page-btn">上一页</button>
-        <span class="page-indicator">{{ page }} / {{ totalPages }} 页</span>
-        <button @click="page++; fetchLogs()" :disabled="page >= totalPages" class="page-btn">下一页</button>
-        <button @click="page = totalPages; fetchLogs()" :disabled="page >= totalPages" class="page-btn">末页</button>
-      </div>
-    </div>
-
-    <!-- 删除确认弹窗 -->
-    <div v-if="showDeleteConfirm" class="modal-overlay" @click.self="showDeleteConfirm = false">
-      <div class="confirm-modal">
-        <h3>确认删除</h3>
-        <p>确定要删除选中的 {{ deleteCount }} 条日志吗？此操作不可恢复。</p>
-        <div class="modal-actions">
-          <button @click="showDeleteConfirm = false">取消</button>
-          <button class="delete-btn" @click="confirmDelete">确认删除</button>
-        </div>
-      </div>
-    </div>
+    <PagePagination :page="page" :page-size="pageSize" :total="total" :pages="totalPages"
+      @change="changePage" />
+    <ConfirmDialog v-if="showDeleteConfirm" :busy="deleting" @cancel="showDeleteConfirm = false"
+      @confirm="confirmDelete">
+      确定删除选中的 <strong>{{ deleteCount }}</strong> 条日志吗？此操作不可恢复。
+    </ConfirmDialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import PageHeader from '~/components/common/PageHeader.vue'
+import PagePagination from '~/components/common/PagePagination.vue'
+import ConfirmDialog from '~/components/common/ConfirmDialog.vue'
 import { navigateTo } from '#imports'
 import { ref, computed, onMounted } from 'vue'
 
@@ -199,6 +173,13 @@ async function fetchActionTypes() {
   }
 }
 
+function changePage(next: number, size = pageSize.value) {
+  page.value = next
+  pageSize.value = size
+  selectedLogs.value = []
+  fetchLogs()
+}
+
 async function fetchLogs() {
   try {
     const token = localStorage.getItem('token')
@@ -215,6 +196,7 @@ async function fetchLogs() {
     if (resp.data.code === 200) {
       logs.value = resp.data.data.logs
       total.value = resp.data.data.total
+      if (page.value > Math.max(1, totalPages.value)) changePage(Math.max(1, totalPages.value))
     }
   } catch (e: any) {
     if (e.response?.status === 403) {
@@ -305,7 +287,10 @@ function deleteLog(logId: number) {
   showDeleteConfirm.value = true
 }
 
+const deleting = ref(false)
 async function confirmDelete() {
+  if (deleting.value) return
+  deleting.value = true
   try {
     const token = localStorage.getItem('token')
     const resp = await $api.delete('/operation-logs', {
@@ -322,6 +307,8 @@ async function confirmDelete() {
     }
   } catch (e: any) {
     alert(e.response?.data?.message || '删除失败')
+  } finally {
+    deleting.value = false
   }
 }
 </script>
@@ -330,21 +317,6 @@ async function confirmDelete() {
 .operation-logs-page {
   max-width: 1400px;
   margin: 0 auto;
-}
-
-.page-header {
-  margin-bottom: 1.5rem;
-}
-
-.page-header h1 {
-  font-size: 1.8rem;
-  color: #2c3e50;
-  margin-bottom: 0.5rem;
-}
-
-.subtitle {
-  color: #666;
-  font-size: 0.9rem;
 }
 
 .filter-bar {
@@ -518,118 +490,6 @@ th {
   padding: 2rem !important;
 }
 
-.pagination-container {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 1rem;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.pagination-info {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: #666;
-  font-size: 0.9rem;
-}
-
-.pagination-controls {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.page-size-select {
-  padding: 0.3rem 0.5rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  background: white;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-.page-size-select:hover {
-  border-color: #667eea;
-}
-
-.page-btn {
-  padding: 0.4rem 0.8rem;
-  border: 1px solid #ddd;
-  background: white;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.85rem;
-  transition: all 0.2s;
-}
-
-.page-btn:hover:not(:disabled) {
-  background: #667eea;
-  color: white;
-  border-color: #667eea;
-}
-
-.page-btn:disabled {
-  background: #f5f5f5;
-  color: #ccc;
-  cursor: not-allowed;
-}
-
-.page-indicator {
-  color: #666;
-  font-size: 0.9rem;
-  padding: 0 0.5rem;
-}
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 1000;
-}
-
-.confirm-modal {
-  background: white;
-  padding: 1.5rem;
-  border-radius: 12px;
-  max-width: 400px;
-}
-
-.confirm-modal h3 {
-  margin: 0 0 1rem;
-}
-
-.confirm-modal p {
-  color: #666;
-  margin-bottom: 1rem;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 0.8rem;
-  justify-content: flex-end;
-}
-
-.modal-actions button {
-  padding: 0.5rem 1rem;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.modal-actions button:first-child {
-  background: #f0f0f0;
-}
-
-.modal-actions .delete-btn {
-  background: #dc3545;
-  color: white;
-}
-
 /* ===== 移动端适配 ===== */
 /* 页面容器：减少内边距 */
 .operation-logs-page {
@@ -673,27 +533,7 @@ th {
     max-width: 260px;
   }
   /* 操作列删除按钮保证触摸面积 */
-  .delete-single-btn,
-  .pagination-container button {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .pagination-container {
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  /* 确认弹窗：增加底部安全区，宽度自适应 */
-  .modal-overlay {
-    padding: 1rem;
-  }
-  .confirm-modal {
-    width: 100%;
-    max-width: 400px;
-    max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
-  }
+  .delete-single-btn { min-width: 44px; min-height: 44px; }
 }
 
 @media (max-width: 480px) {

@@ -1,8 +1,6 @@
 <template>
   <div class="purchases-page">
-    <div class="page-header">
-      <button @click="goBack" class="back-button">← 返回</button>
-      <h1 class="page-title">{{ event?.event_name || '购买记录' }}</h1>
+    <PageHeader :title="event?.event_name || '购买记录'" back @back="goBack">
       <div class="header-actions" v-if="isEventMember">
         <button @click="showAddModal = true" class="action-button primary" :disabled="event?.status === 'finished'">+ 添加记录</button>
         <span v-if="event?.status === 'finished'" class="status-warning">⚠️ 项目已结束，无法添加记录</span>
@@ -21,7 +19,7 @@
       <div class="header-actions" v-else>
         <button @click="viewMembers" class="action-button members">👥 人员管理</button>
       </div>
-    </div>
+    </PageHeader>
 
     <!-- 非成员提示 -->
     <div v-if="currentUser && !isEventMember && event" class="not-member-notice">
@@ -179,26 +177,9 @@
     </div>
 
     <!-- 分页控件 -->
-    <div class="pagination-container" v-if="pagination.total > 0 && !loadingRecords && !loadError">
-      <div class="pagination-info">
-        <span>显示</span>
-        <select v-model="pagination.page_size" @change="changePageSize" class="page-size-select">
-          <option :value="10">10</option>
-          <option :value="20">20</option>
-          <option :value="30">30</option>
-          <option :value="50">50</option>
-          <option :value="100">100</option>
-        </select>
-        <span>条/页，共 {{ pagination.total }} 条</span>
-      </div>
-      <div class="pagination-controls">
-        <button @click="goToPage(1)" :disabled="pagination.page <= 1" class="page-btn">首页</button>
-        <button @click="prevPage" :disabled="pagination.page <= 1" class="page-btn">上一页</button>
-        <span class="page-indicator">{{ pagination.page }} / {{ pagination.total_pages }}</span>
-        <button @click="nextPage" :disabled="pagination.page >= pagination.total_pages" class="page-btn">下一页</button>
-        <button @click="goToPage(pagination.total_pages)" :disabled="pagination.page >= pagination.total_pages" class="page-btn">末页</button>
-      </div>
-    </div>
+    <PagePagination v-if="!loadingRecords && !loadError" :page="pagination.page"
+      :pages="pagination.total_pages" :total="pagination.total" :page-size="pagination.page_size"
+      @change="goToPage" />
 
     <!-- 添加/编辑记录弹窗 -->
     <div v-if="showAddModal" class="modal-overlay" @click.self="closeAddModal">
@@ -801,6 +782,8 @@
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
+import PagePagination from '~/components/common/PagePagination.vue'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import InvoiceEditor from '~/components/purchase/InvoiceEditor.vue'
 import { calculateFileMD5, collectUploads, invoiceSummary, removeDraft, toInvoiceEntry } from '~/utils/invoiceDrafts'
@@ -1422,20 +1405,11 @@ const loadRecords = async (highlight = undefined) => {
 }
 
 // 分页操作
-const goToPage = (page) => {
-  if (page < 1 || page > pagination.value.total_pages) return
+const goToPage = (page, size) => {
   pagination.value.page = page
+  pagination.value.page_size = size
   loadRecords()
 }
-
-const nextPage = () => goToPage(pagination.value.page + 1)
-const prevPage = () => goToPage(pagination.value.page - 1)
-const changePageSize = () => {
-  pagination.value.page = 1
-  loadRecords()
-}
-
-
 
 // 历史 PDF 发票预览缺失/是浏览器渲染的 JPEG 时，请后端用 PyMuPDF 重渲染 PNG
 const previewBackfillTried = new Set()
@@ -2603,32 +2577,6 @@ const formatMoney = (val) => {
   margin: 0 auto;
 }
 
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-.back-button {
-  padding: 0.6rem 1rem;
-  background: #f0f0f0;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-}
-.back-button:hover { background: #e0e0e0; }
-
-.page-title {
-  font-size: 1.8rem;
-  font-weight: 600;
-  color: #2c3e50;
-  margin: 0;
-}
-
 .header-actions {
   display: flex;
   gap: 0.6rem;
@@ -2887,45 +2835,6 @@ const formatMoney = (val) => {
 
 .empty-row { text-align: center; padding: 40px !important; color: #999; }
 
-/* 分页控件样式 */
-.pagination-container {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem;
-  background: white;
-  border-radius: 8px;
-  margin-top: 1rem;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-}
-
-.pagination-info {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: #666;
-  font-size: 0.9rem;
-}
-
-.page-size-select {
-  padding: 0.3rem 0.5rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  background: white;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-.page-size-select:hover {
-  border-color: #667eea;
-}
-
-.pagination-controls {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .page-btn {
   padding: 0.4rem 0.8rem;
   border: 1px solid #ddd;
@@ -2945,14 +2854,6 @@ const formatMoney = (val) => {
 .page-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.page-indicator {
-  padding: 0.4rem 1rem;
-  background: #f5f5f5;
-  border-radius: 4px;
-  font-size: 0.9rem;
-  color: #333;
 }
 
 /* 过滤面板样式 */
@@ -4246,7 +4147,6 @@ const formatMoney = (val) => {
 
 @media (max-width: 768px) {
   .form-row, .detail-grid, .detail-images { grid-template-columns: 1fr; }
-  .page-header { flex-direction: column; align-items: flex-start; }
   .toggle-group { flex-direction: column; gap: 8px; align-items: flex-start; }
   .amount-total { font-size: 10px; padding: 1px 5px; }
   .action-buttons { flex-wrap: wrap; }
@@ -4267,7 +4167,6 @@ const formatMoney = (val) => {
 }
 
 @media (max-width: 480px) {
-  .page-title { font-size: 1.5rem; }
   .filter-grid { gap: 0.5rem; }
   .filter-group input, .filter-group select { min-height: 44px; font-size: 16px; }
   .filter-actions .apply-btn, .filter-actions .reset-btn { min-height: 44px; flex: 1; }

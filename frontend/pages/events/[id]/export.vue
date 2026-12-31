@@ -1,10 +1,8 @@
 <template>
   <div class="export-page">
-    <div class="page-header">
-      <button @click="goBack" class="back-button">&larr; 返回</button>
-      <h1 class="page-title">导出数据</h1>
+    <PageHeader title="导出数据" back @back="goBack">
       <span class="event-name" v-if="event">{{ event.event_name }}</span>
-    </div>
+    </PageHeader>
 
     <!-- 选择导出列 -->
     <div class="export-section">
@@ -108,6 +106,7 @@
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
 definePageMeta({ layout: 'default' })
 
 const route = useRoute()
@@ -324,32 +323,6 @@ onBeforeUnmount(() => {
   max-width: 900px;
   margin: 0 auto;
   padding-bottom: 2rem;
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 2rem;
-  flex-wrap: wrap;
-}
-
-.back-button {
-  padding: 0.6rem 1rem;
-  background: #f0f0f0;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-  transition: background 0.2s;
-}
-.back-button:hover { background: #e0e0e0; }
-
-.page-title {
-  font-size: 1.6rem;
-  font-weight: 600;
-  color: #2c3e50;
-  margin: 0;
 }
 
 .event-name {
@@ -695,15 +668,6 @@ onBeforeUnmount(() => {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .page-header {
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  .page-title {
-    font-size: 1.3rem;
-  }
-
   .export-section {
     padding: 1rem;
   }
@@ -741,9 +705,6 @@ onBeforeUnmount(() => {
   .option-label { font-size: 0.85rem; }
   .option-desc { font-size: 0.75rem; }
 
-  .page-header { flex-direction: column; align-items: flex-start; }
-  .back-button { min-height: 44px; }
-  .page-title { font-size: 1.1rem; }
 
   .download-section, .error-section { padding: 1.25rem; }
   .progress-section { padding: 1rem; }

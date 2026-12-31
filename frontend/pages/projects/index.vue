@@ -1,9 +1,8 @@
 <template>
   <div class="projects-page">
-    <div class="page-header">
-      <h1 class="page-title">项目管理</h1>
+    <PageHeader title="项目管理">
       <button @click="goToCreate" class="create-button">创建比赛</button>
-    </div>
+    </PageHeader>
 
     <!-- 已加入的比赛 -->
     <div v-if="joinedEvents.length > 0" class="projects-section">
@@ -535,6 +534,7 @@
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
 import { computed, ref, onMounted } from 'vue'
 import { useEventStore } from '~/stores/eventStore'
 import { useUserSearch } from '~/composables/useUserSearch'
@@ -863,22 +863,6 @@ const deleteEvent = async () => {
 .projects-page {
   max-width: 1400px;
   margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 2rem;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-.page-title {
-  font-size: 2rem;
-  font-weight: 600;
-  color: #2c3e50;
-  margin: 0;
 }
 
 .create-button {
@@ -2036,10 +2020,6 @@ const deleteEvent = async () => {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .page-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 
   .create-button {
     width: 100%;
@@ -2076,7 +2056,6 @@ const deleteEvent = async () => {
 }
 
 @media (max-width: 480px) {
-  .page-title { font-size: 1.5rem; }
   .project-title { font-size: 1.1rem; }
   .project-status { font-size: 0.75rem; padding: 0.2rem 0.6rem; }
   .info-grid { grid-template-columns: 1fr; }

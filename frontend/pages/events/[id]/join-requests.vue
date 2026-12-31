@@ -1,14 +1,12 @@
 <template>
   <div class="join-requests-page">
-    <div class="page-header">
-      <button @click="goBack" class="back-button">← 返回</button>
-      <h1 class="page-title">加入申请审核 — {{ event?.event_name || '加载中…' }}</h1>
+    <PageHeader :title="'加入申请审核 — ' + (event?.event_name || '加载中…')" back @back="goBack">
       <div class="header-meta">
         <span class="review-mode-chip" :class="joinReviewMode">
           {{ joinReviewMode === 'auto' ? '自动审核加入' : '人工审核加入' }}
         </span>
       </div>
-    </div>
+    </PageHeader>
 
     <!-- 无权审核：不渲染申请列表，也不提供任何审核入口 -->
     <div v-if="forbidden" class="forbidden-card">
@@ -117,6 +115,7 @@
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useEventStore } from '~/stores/eventStore'
 
@@ -267,32 +266,6 @@ onMounted(async () => {
   max-width: 1100px;
   margin: 0 auto;
   padding: 2rem 1.5rem 4rem;
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.5rem;
-}
-
-.back-button {
-  padding: 0.5rem 1rem;
-  border: 1px solid #ddd;
-  background: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13px;
-  transition: all 0.2s;
-}
-.back-button:hover { border-color: #667eea; color: #667eea; }
-
-.page-title {
-  flex: 1;
-  margin: 0;
-  font-size: 1.35rem;
-  color: #2d3748;
 }
 
 .header-meta { display: flex; align-items: center; gap: 0.5rem; }
@@ -522,8 +495,6 @@ onMounted(async () => {
 
 @media (max-width: 480px) {
   .join-requests-page { padding: 1rem 0.75rem 3rem; }
-  .page-header { gap: 0.6rem; }
-  .page-title { flex-basis: 100%; }
   .request-actions { width: 100%; }
   .request-actions .btn-approve,
   .request-actions .btn-reject { flex: 1; }

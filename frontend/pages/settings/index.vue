@@ -9,10 +9,7 @@
     </div>
 
     <template v-else>
-      <header class="page-header">
-        <h1>系统设置</h1>
-        <p class="page-subtitle">管理 AI 模型配置与系统更新</p>
-      </header>
+      <PageHeader title="系统设置" subtitle="管理 AI 模型配置与系统更新" />
 
       <div class="settings-grid">
         <!-- AI 配置 -->
@@ -411,35 +408,20 @@
         </section>
 
         <!-- 恢复确认弹窗 -->
-        <Teleport to="body">
-          <transition name="modal-fade">
-            <div v-if="restoreConfirmVisible" class="modal-overlay" @mousedown.self="restoreConfirmVisible = false">
-              <div class="modal-content">
-                <div class="modal-icon">⚠️</div>
-                <h3 class="modal-title">确认数据恢复</h3>
-                <p class="modal-desc">
-                  <template v-if="restoreTargetId === -1">
-                    将从本地文件 <strong>{{ localRestoreFile?.name }}</strong> 恢复数据。<br/>
-                  </template>
-                  恢复操作将<strong>覆盖当前数据库和文件</strong>，此操作不可撤销。
-                </p>
-                <div v-if="restoreInProgress" class="restore-progress">
-                  <div class="progress-bar-track">
-                    <div class="progress-bar-fill" :style="{ width: restoreProgress + '%' }"></div>
-                  </div>
-                  <span class="progress-text">{{ restoreProgress }}% · {{ restoreProgressMsg }}</span>
-                </div>
-                <div class="modal-actions">
-                  <button class="modal-btn cancel" @click="restoreConfirmVisible = false" :disabled="restoreInProgress">取消</button>
-                  <button class="modal-btn confirm" @click="restoreTargetId === -1 ? executeLocalRestore() : executeRestore()" :disabled="restoreInProgress">
-                    <span v-if="restoreInProgress" class="btn-spinner"></span>
-                    {{ restoreInProgress ? '恢复中...' : '确认恢复' }}
-                  </button>
-                </div>
-              </div>
+        <ConfirmDialog v-if="restoreConfirmVisible" title="确认数据恢复" confirm-text="确认恢复"
+          busy-text="恢复中…" :busy="restoreInProgress" @cancel="restoreConfirmVisible = false"
+          @confirm="restoreTargetId === -1 ? executeLocalRestore() : executeRestore()">
+          <template v-if="restoreTargetId === -1">
+            将从本地文件 <strong>{{ localRestoreFile?.name }}</strong> 恢复数据。<br />
+          </template>
+          恢复操作将<strong>覆盖当前数据库和文件</strong>，此操作不可撤销。
+          <template #progress>
+            <div v-if="restoreInProgress" class="restore-progress">
+              <div class="progress-bar-track"><div class="progress-bar-fill" :style="{ width: restoreProgress + '%' }"></div></div>
+              <span class="progress-text">{{ restoreProgress }}% · {{ restoreProgressMsg }}</span>
             </div>
-          </transition>
-        </Teleport>
+          </template>
+        </ConfirmDialog>
 
       </div>
     </template>
@@ -447,6 +429,8 @@
 </template>
 
 <script setup lang="ts">
+import PageHeader from '~/components/common/PageHeader.vue'
+import ConfirmDialog from '~/components/common/ConfirmDialog.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 
 import { useUserStore } from '~/stores/userStore'
@@ -1093,21 +1077,6 @@ useHead({ title: '系统设置 - 财务管理系统' })
 .back-link:hover { opacity: .85; }
 
 /* ---- 页面头部 ---- */
-.page-header {
-  margin-bottom: 2rem;
-}
-.page-header h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #1a252f;
-  letter-spacing: -.02em;
-}
-.page-subtitle {
-  margin: .3rem 0 0;
-  color: #8899a6;
-  font-size: .9rem;
-}
 
 /* ---- 卡片 ---- */
 .settings-grid {
@@ -2048,72 +2017,10 @@ useHead({ title: '系统设置 - 财务管理系统' })
 .action-btn.delete:hover { background: #fee2e2; color: #dc2626; }
 
 /* ---- 恢复弹窗 ---- */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, .45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 1rem;
-}
-.modal-content {
-  background: white;
-  border-radius: 14px;
-  padding: 2rem;
-  max-width: 420px;
-  width: 100%;
-  text-align: center;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .15);
-}
-.modal-icon { font-size: 2.5rem; margin-bottom: .75rem; }
-.modal-title { margin: 0 0 .5rem; font-size: 1.1rem; font-weight: 700; color: #1e293b; }
-.modal-desc {
-  font-size: .88rem;
-  color: #475569;
-  line-height: 1.6;
-  margin: 0 0 1.25rem;
-}
-.modal-desc strong { color: #dc2626; }
-
 .restore-progress { margin-bottom: 1.25rem; }
-.modal-actions {
-  display: flex;
-  gap: .75rem;
-  justify-content: center;
-}
-.modal-btn {
-  padding: .6rem 1.5rem;
-  border-radius: 8px;
-  font-size: .9rem;
-  font-weight: 600;
-  cursor: pointer;
-  border: none;
-  transition: all .2s;
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-}
-.modal-btn.cancel {
-  background: #f1f5f9;
-  color: #475569;
-}
-.modal-btn.cancel:hover { background: #e2e8f0; }
-.modal-btn.confirm {
-  background: linear-gradient(135deg, #dc2626, #ef4444);
-  color: white;
-}
-.modal-btn.confirm:hover:not(:disabled) { opacity: .9; }
-.modal-btn:disabled { opacity: .55; cursor: not-allowed; }
-
-.modal-fade-enter-active, .modal-fade-leave-active { transition: opacity .2s ease; }
-.modal-fade-enter-from, .modal-fade-leave-to { opacity: 0; }
-
 /* ---- 响应式 ---- */
 @media (max-width: 768px) {
   .settings-page { padding: 0; }
-  .page-header h1 { font-size: 1.3rem; }
   .config-card { padding: 1.15rem; border-radius: 10px; }
   .schedule-row { grid-template-columns: 1fr; }
   .backup-quick-row { flex-direction: column; align-items: flex-start; }
@@ -2122,16 +2029,9 @@ useHead({ title: '系统设置 - 财务管理系统' })
   .restore-file-card { flex-wrap: wrap; }
   .history-item { flex-direction: column; align-items: flex-start; }
   .history-actions { align-self: flex-end; }
-  .modal-content {
-    padding: 1.5rem;
-    max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-  }
+
 }
 @media (max-width: 480px) {
-  .page-header h1 { font-size: 1.15rem; }
-  .page-subtitle { font-size: 0.8rem; }
   .config-card { padding: 0.9rem; border-radius: 8px; }
   .card-header h2 { font-size: 1rem; }
   .config-card input,
@@ -2147,7 +2047,6 @@ useHead({ title: '系统设置 - 财务管理系统' })
   .history-item { padding: 0.75rem; }
   .history-actions { align-self: stretch; display: flex; gap: 4px; }
   .history-actions .action-btn { min-width: 44px; min-height: 44px; }
-  .modal-content { padding: 1rem; max-width: 95vw; }
   .forbidden-card { padding: 2rem 1rem; }
   .command-block code { font-size: 0.72rem; white-space: pre-wrap; word-break: break-all; }
 }

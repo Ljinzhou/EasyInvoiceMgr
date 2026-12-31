@@ -1,7 +1,6 @@
 <template>
   <div class="users-page">
-    <div class="page-header">
-      <h1 class="page-title">学生管理</h1>
+    <PageHeader title="学生管理">
       <div class="header-actions">
         <button
           v-if="canViewPasswords"
@@ -19,7 +18,7 @@
           ➕ 添加用户
         </button>
       </div>
-    </div>
+    </PageHeader>
 
     <!-- 统计面板 -->
     <div class="stats-panel">
@@ -388,26 +387,16 @@
     </div>
 
     <!-- 删除确认弹窗 -->
-    <div v-if="showDeleteModal" class="modal-overlay" @mousedown.self="showDeleteModal = false">
-      <div class="modal-content delete-modal">
-        <div class="modal-header">
-          <h2>确认删除</h2>
-          <button @click="showDeleteModal = false" class="close-button">×</button>
-        </div>
-        <div class="modal-body">
-          <p>确定要删除用户 <strong>"{{ deletingUser?.real_name }}"</strong> 吗？</p>
-          <p class="warning-text">此操作不可撤销！</p>
-        </div>
-        <div class="modal-footer">
-          <button @click="showDeleteModal = false" class="cancel-button">取消</button>
-          <button @click="deleteUser" class="delete-btn" :disabled="deleting">{{ deleting ? '删除中...' : '确认删除' }}</button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog v-if="showDeleteModal" :busy="deleting" @cancel="showDeleteModal = false"
+      @confirm="deleteUser">
+      确定删除用户 <strong>{{ deletingUser?.real_name }}</strong>吗？此操作不可撤销。
+    </ConfirmDialog>
   </div>
 </template>
 
 <script setup>
+import PageHeader from '~/components/common/PageHeader.vue'
+import ConfirmDialog from '~/components/common/ConfirmDialog.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useUserStore } from '~/stores/userStore'
 
@@ -1124,22 +1113,6 @@ const deleteUser = async () => {
   margin: 0 auto;
 }
 
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-.page-title {
-  font-size: 2rem;
-  font-weight: 600;
-  color: #2c3e50;
-  margin: 0;
-}
-
 .header-actions {
   display: flex;
   gap: 0.6rem;
@@ -1591,21 +1564,6 @@ const deleteUser = async () => {
 .submit-button:hover { opacity: 0.9; }
 .submit-button:disabled { opacity: 0.6; cursor: not-allowed; }
 
-.delete-btn {
-  padding: 0.6rem 1.2rem;
-  background: #e74c3c;
-  color: white;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  font-size: 14px;
-}
-.delete-btn:hover:not(:disabled) { background: #c0392b; }
-.delete-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-
-.delete-modal { max-width: 420px; }
-.warning-text { color: #e74c3c; font-size: 13px; margin-top: 0.5rem; }
-
 .error-message {
   background: #fff5f5;
   color: #e74c3c;
@@ -1638,7 +1596,6 @@ const deleteUser = async () => {
   .filter-bar { flex-direction: column; }
   .search-input, .type-filter { min-height: 44px; }
   .action-button { min-height: 44px; }
-  .page-header { flex-direction: column; align-items: flex-start; }
   .header-actions { width: 100%; }
   .header-actions .action-button { width: 100%; justify-content: center; }
   .modal-content { width: 95%; max-height: 85vh; }
@@ -1648,7 +1605,6 @@ const deleteUser = async () => {
 }
 
 @media (max-width: 480px) {
-  .page-title { font-size: 1.5rem; }
   .stats-panel { grid-template-columns: 1fr 1fr; gap: 8px; }
   .stat-card { padding: 12px; }
   .stat-value { font-size: 20px; }
